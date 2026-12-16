@@ -156,8 +156,17 @@ def backup_workspace(data_dir, force=True):
 
 def start_server(data_dir):
     global _server, _server_thread, _ptos_web_app
-    if _server is not None:
+    if _server is not None and _server_thread is not None and _server_thread.is_alive():
         return _server.server_port
+
+    # Discard a stale server object if serve_forever exited unexpectedly.
+    if _server is not None:
+        try:
+            _server.server_close()
+        except Exception:
+            pass
+        _server = None
+        _server_thread = None
 
     ptos = _load_ptos(data_dir)
 
@@ -194,7 +203,13 @@ def stop_server():
     _server = None
     _server_thread = None
     if server is not None:
-        server.shutdown()
-        server.server_close()
-    if thread is not None and thread.is_alive():
-        thread.join(timeout=2.0)
+        # shutdown() waits for serve_forever to exit; call it only for a
+        # thread that is actually running, otherwise close the socket directly.
+        if thread is not None and thread.is_alive():
+            try:
+                server.shutdown()
+            finally:
+                server.server_close()
+                thread.join(timeout=2.0)
+        else:
+            server.server_close()
