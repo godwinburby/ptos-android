@@ -14,6 +14,7 @@ _server_thread = None
 _ptos = None
 _ptos_web_app = None
 _workspace = None
+_backup_lock = threading.Lock()
 
 
 def _validate_live_workspace(data_dir):
@@ -75,12 +76,25 @@ def _load_ptos(data_dir):
 
 
 def backup_workspace(data_dir, force=True):
-    """Create and verify a backup of the validated live workspace."""
+    """Create a full, ZIP-verified backup of the validated live workspace."""
     ptos = _load_ptos(data_dir)
-    if force or ptos.should_backup():
-        path = ptos.backup_data(force=True)
-        return {"ok": True, "created": True, "path": path, "backup_dir": ptos.BACKUP_DIR}
-    return {"ok": True, "created": False, "path": None, "backup_dir": ptos.BACKUP_DIR}
+    with _backup_lock:
+        required_folders = ("records", "config", "templates", "journal", "todo", "notes")
+        configured = set(ptos.get_backup_folders())
+        missing = [
+            folder for folder in required_folders
+            if os.path.exists(os.path.join(_workspace, folder)) and folder not in configured
+        ]
+        if missing:
+            raise RuntimeError(
+                "Full backup stopped because PTOS backup settings exclude: "
+                + ", ".join(missing)
+                + ". Review the [backup] folders setting before proceeding."
+            )
+        if force or ptos.should_backup():
+            path = ptos.backup_data(force=True)
+            return {"ok": True, "created": True, "path": path, "backup_dir": ptos.BACKUP_DIR}
+        return {"ok": True, "created": False, "path": None, "backup_dir": ptos.BACKUP_DIR}
 
 
 def start_server(data_dir):
