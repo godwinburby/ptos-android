@@ -42,3 +42,8 @@ val stagePtOSRuntime by tasks.registering(Copy::class) {
     into(layout.projectDirectory.dir("src/main/python/ptos_runtime"))
 }
 tasks.named("preBuild") { dependsOn(stagePtOSRuntime) }
+
+// Chaquopy merges Python sources in a separate task; it must wait for staging.
+tasks.matching { it.name.endsWith("PythonSources") }.configureEach {
+    dependsOn(stagePtOSRuntime)
+}
