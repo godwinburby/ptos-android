@@ -460,7 +460,9 @@ class MainActivity : android.app.Activity() {
                 readTimeout = 2000
                 useCaches = false
             }
-            connection.responseCode == 200
+            // PTOS Basic Auth protects this endpoint too. HTTP 401 means
+            // Flask is responding normally and is waiting for credentials.
+            connection.responseCode == 200 || connection.responseCode == 401
         } catch (_: Exception) {
             false
         } finally {
