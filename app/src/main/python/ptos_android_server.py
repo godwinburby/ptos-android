@@ -177,15 +177,26 @@ def start_server(data_dir):
     app = ptos_web.app
     _ptos_web_app = app
 
-    @app.get("/android/health")
-    def android_health():
-        return {
-            "ok": True,
-            "service": "ptos-android",
-            "workspace": _workspace,
-            "ptos_home": ptos.BASE_DIR,
-            "backup_dir": ptos.BACKUP_DIR,
-        }
+    # Register the Android health route exactly once, before the first request.
+    # Flask rejects route changes after it has begun serving requests. The
+    # Python process may survive an Activity being closed, so start_server()
+    # can be called again with the same Flask app already having served traffic.
+    if "ptos_android_health" not in app.view_functions:
+        def android_health():
+            return {
+                "ok": True,
+                "service": "ptos-android",
+                "workspace": _workspace,
+                "ptos_home": ptos.BASE_DIR,
+                "backup_dir": ptos.BACKUP_DIR,
+            }
+
+        app.add_url_rule(
+            "/android/health",
+            endpoint="ptos_android_health",
+            view_func=android_health,
+            methods=["GET"],
+        )
 
     _server = make_server("127.0.0.1", 0, app, threaded=True)
     _server_thread = threading.Thread(
