@@ -1,8 +1,8 @@
 package com.godwinburby.ptosandroid
 
-import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
@@ -18,6 +18,9 @@ import android.widget.Toast
 import com.chaquo.python.Python
 import com.chaquo.python.PyObject
 import com.chaquo.python.android.AndroidPlatform
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
 class MainActivity : android.app.Activity() {
@@ -25,27 +28,42 @@ class MainActivity : android.app.Activity() {
     private var webView: WebView? = null
     @Volatile private var serverStarted = false
     private var pythonModule: PyObject? = null
+    private val workspaceMarker = ".ptos_android_integration_test"
+    private val sourceWorkspace = File("/storage/emulated/0/ptos-data")
+    private val targetWorkspace = File(filesDir, "ptos-workspace")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         showStartupScreen()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if ((hasSharedStorageAccess() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) && !serverStarted) {
-            startPythonServer()
-        }
-    }
-
     private fun showStartupScreen() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 80, 40, 40)
+            setPadding(40, 64, 40, 32)
         }
         layout.addView(TextView(this).apply {
-            text = "PTOS Android integration test\n\nThis build runs the original PTOS Flask application using a new, isolated workspace named PTOS-Android-Integration-Test. It will not use your existing PTOS data."
-            textSize = 18f
+            text = "PTOS Android"
+            textSize = 26f
+        })
+        layout.addView(TextView(this).apply {
+            text = "Your existing PTOS data folder is expected at:\n/storage/emulated/0/ptos-data\n\nAndroid will import a copy into its private storage. The shared original will not be modified."
+            textSize = 16f
+            setPadding(0, 20, 0, 24)
+        })
+        if (targetWorkspace.isDirectory && File(targetWorkspace, workspaceMarker).isFile) {
+            layout.addView(Button(this).apply {
+                text = "Open imported PTOS workspace"
+                setOnClickListener { startPythonServer(targetWorkspace.absolutePath) }
+            })
+        }
+        layout.addView(Button(this).apply {
+            text = "Import / refresh from shared ptos-data"
+            setOnClickListener { importSharedWorkspace() }
+        })
+        layout.addView(Button(this).apply {
+            text = "Continue with isolated test workspace"
+            setOnClickListener { startPythonServer(testWorkspacePath()) }
         })
         layout.addView(Button(this).apply {
             text = "Grant shared-storage access"
@@ -54,54 +72,122 @@ class MainActivity : android.app.Activity() {
         setContentView(layout)
     }
 
-
-    private fun showErrorScreen(details: String) {
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 48, 32, 32)
+    private fun importSharedWorkspace() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            Toast.makeText(this, "Grant All files access first, then import again.", Toast.LENGTH_LONG).show()
+            requestStorageAccess()
+            return
         }
-        layout.addView(TextView(this).apply {
-            text = "PTOS could not start"
-            textSize = 22f
-        })
-        layout.addView(TextView(this).apply {
-            text = "Please copy the complete diagnostic below and send it to ChatGPT. The short Android notification may truncate the error."
-            textSize = 15f
-            setPadding(0, 16, 0, 16)
-        })
-        val errorText = TextView(this).apply {
-            text = details
-            textSize = 13f
-            setTextIsSelectable(true)
-            setPadding(16, 16, 16, 16)
-        }
-        val scroll = ScrollView(this).apply {
-            addView(errorText)
-        }
-        layout.addView(scroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        layout.addView(Button(this).apply {
-            text = "Copy complete error"
-            setOnClickListener {
-                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("PTOS startup error", details))
-                Toast.makeText(this@MainActivity, "Full error copied. Paste it into ChatGPT.", Toast.LENGTH_LONG).show()
+        showImportingScreen()
+        executor.execute {
+            try {
+                val result = copyWorkspaceSafely(sourceWorkspace, targetWorkspace)
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Imported ${result.first} files. Previous Android copy: ${result.second}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    startPythonServer(targetWorkspace.absolutePath)
+                }
+            } catch (error: Throwable) {
+                val details = "PTOS workspace import failed\n\n" + error.toString() + "\n\n" + error.stackTraceToString()
+                runOnUiThread { showErrorScreen(details) }
             }
-        })
-        layout.addView(Button(this).apply {
-            text = "Retry PTOS"
-            setOnClickListener { startPythonServer() }
-        })
-        setContentView(layout)
+        }
     }
 
-    private fun hasSharedStorageAccess(): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+    private fun copyWorkspaceSafely(source: File, target: File): Pair<Int, String> {
+        if (!source.isDirectory) {
+            throw IllegalStateException("Source folder not found: ${source.absolutePath}")
+        }
+        if (!File(source, "config/config.toml").isFile ||
+            !File(source, "records").isDirectory ||
+            !File(source, "notes").isDirectory) {
+            throw IllegalStateException(
+                "The selected source does not look like a PTOS data workspace. " +
+                "Expected config/config.toml, records/ and notes/ inside ptos-data."
+            )
+        }
+
+        val staging = File(filesDir, "ptos-workspace-importing")
+        if (staging.exists() && !staging.deleteRecursively()) {
+            throw IllegalStateException("Could not remove an incomplete previous import.")
+        }
+        if (!staging.mkdirs()) throw IllegalStateException("Could not create private import staging folder.")
+
+        var count = 0
+        val entries = source.listFiles() ?: throw IllegalStateException("Cannot list the shared ptos-data folder.")
+        for (entry in entries) {
+            if (entry.name == ".git" || entry.name == workspaceMarker) continue
+            count += copyEntry(entry, File(staging, entry.name))
+        }
+        File(staging, workspaceMarker).writeText(
+            "Imported from shared /ptos-data. Source copy was not modified.\n",
+            Charsets.UTF_8
+        )
+
+        var backupName = "none"
+        if (target.exists()) {
+            val stamp = System.currentTimeMillis().toString()
+            val backup = File(filesDir, "ptos-workspace-backup-$stamp")
+            if (!target.renameTo(backup)) {
+                staging.deleteRecursively()
+                throw IllegalStateException("Could not preserve the previous Android workspace; import cancelled.")
+            }
+            backupName = backup.name
+        }
+        if (!staging.renameTo(target)) {
+            val backups = filesDir.listFiles()?.filter { it.name.startsWith("ptos-workspace-backup-") }
+            val previous = backups?.maxByOrNull { it.lastModified() }
+            if (previous != null) previous.renameTo(target)
+            staging.deleteRecursively()
+            throw IllegalStateException("Could not activate the imported copy. Previous workspace restoration was attempted.")
+        }
+        return Pair(count, backupName)
+    }
+
+    private fun copyEntry(source: File, target: File): Int {
+        if (source.isDirectory) {
+            if (!target.mkdirs() && !target.isDirectory) {
+                throw IllegalStateException("Could not create folder ${target.name}.")
+            }
+            var count = 0
+            val children = source.listFiles()
+                ?: throw IllegalStateException("Cannot read folder ${source.absolutePath}.")
+            for (child in children) {
+                if (child.name.endsWith(".lock") || child.name.endsWith(".tmp")) continue
+                count += copyEntry(child, File(target, child.name))
+            }
+            return count
+        }
+        if (!source.isFile) return 0
+        if (source.name.endsWith(".lock") || source.name.endsWith(".tmp")) return 0
+        FileInputStream(source).use { input ->
+            FileOutputStream(target).use { output -> input.copyTo(output) }
+        }
+        return 1
+    }
+
+    private fun showImportingScreen() {
+        setContentView(TextView(this).apply {
+            text = "Importing PTOS data…\n\nThe app is copying your workspace into private Android storage. The shared source folder is read-only during this operation."
+            textSize = 18f
+            setPadding(40, 80, 40, 40)
+        })
+    }
+
+    private fun testWorkspacePath(): String {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
+            "/storage/emulated/0/PTOS-Android-Integration-Test"
+        } else {
+            File(getExternalFilesDir(null) ?: filesDir, "PTOS-Android-Integration-Test").absolutePath
+        }
+    }
 
     private fun requestStorageAccess() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || hasSharedStorageAccess()) {
-            startPythonServer()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()) {
+            showStartupScreen()
             return
         }
         try {
@@ -111,12 +197,45 @@ class MainActivity : android.app.Activity() {
             )
             startActivity(intent)
         } catch (_: Exception) {
-            Toast.makeText(this, "Please enable All files access for PTOS Android in Settings.", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
         }
     }
 
-    private fun startPythonServer() {
+    private fun showErrorScreen(details: String) {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 48, 32, 32)
+        }
+        layout.addView(TextView(this).apply { text = "PTOS could not start"; textSize = 22f })
+        layout.addView(TextView(this).apply {
+            text = "Copy the complete diagnostic below and send it to ChatGPT."
+            textSize = 15f
+            setPadding(0, 16, 0, 16)
+        })
+        val errorText = TextView(this).apply {
+            text = details
+            textSize = 13f
+            setTextIsSelectable(true)
+            setPadding(16, 16, 16, 16)
+        }
+        layout.addView(ScrollView(this).apply { addView(errorText) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        layout.addView(Button(this).apply {
+            text = "Copy complete error"
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("PTOS startup error", details))
+                Toast.makeText(this@MainActivity, "Full error copied. Paste it into ChatGPT.", Toast.LENGTH_LONG).show()
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = "Back to workspace choices"
+            setOnClickListener { showStartupScreen() }
+        })
+        setContentView(layout)
+    }
+
+    private fun startPythonServer(workspacePath: String) {
         if (serverStarted) return
         serverStarted = true
         executor.execute {
@@ -124,11 +243,6 @@ class MainActivity : android.app.Activity() {
                 if (!Python.isStarted()) Python.start(AndroidPlatform(this))
                 val module = Python.getInstance().getModule("ptos_android_server")
                 pythonModule = module
-                val workspacePath = if (hasSharedStorageAccess()) {
-                    "/storage/emulated/0/PTOS-Android-Integration-Test"
-                } else {
-                    java.io.File(getExternalFilesDir(null) ?: filesDir, "PTOS-Android-Integration-Test").absolutePath
-                }
                 val port = module.callAttr("start_server", workspacePath).toInt()
                 runOnUiThread {
                     val view = WebView(this).apply {
@@ -142,16 +256,7 @@ class MainActivity : android.app.Activity() {
                 }
             } catch (error: Throwable) {
                 serverStarted = false
-                val details = buildString {
-                    appendLine("PTOS Android startup failed")
-                    appendLine()
-                    appendLine(error.toString())
-                    val trace = error.stackTraceToString()
-                    if (trace.isNotBlank() && trace != error.toString()) {
-                        appendLine()
-                        append(trace)
-                    }
-                }
+                val details = "PTOS Android startup failed\n\n" + error.toString() + "\n\n" + error.stackTraceToString()
                 runOnUiThread { showErrorScreen(details) }
             }
         }
