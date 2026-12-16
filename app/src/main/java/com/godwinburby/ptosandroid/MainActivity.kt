@@ -1,0 +1,110 @@
+package com.godwinburby.ptosandroid
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.view.View
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import java.util.concurrent.Executors
+
+class MainActivity : ComponentActivity() {
+    private val executor = Executors.newSingleThreadExecutor()
+    private var webView: WebView? = null
+    @Volatile private var serverStarted = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        showStartupScreen()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Environment.isExternalStorageManager() && !serverStarted) {
+            startPythonServer()
+        }
+    }
+
+    private fun showStartupScreen() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 80, 40, 40)
+        }
+        layout.addView(TextView(this).apply {
+            text = "PTOS Android prototype\n\nThis first test uses a separate disposable folder named PTOS-Android-Prototype. It will not touch your existing PTOS data."
+            textSize = 18f
+        })
+        layout.addView(Button(this).apply {
+            text = "Grant shared-storage access"
+            setOnClickListener { requestStorageAccess() }
+        })
+        setContentView(layout)
+    }
+
+    private fun requestStorageAccess() {
+        if (Environment.isExternalStorageManager()) {
+            startPythonServer()
+            return
+        }
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Please enable All files access for PTOS Android in Settings.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+    }
+
+    private fun startPythonServer() {
+        if (serverStarted) return
+        serverStarted = true
+        executor.execute {
+            try {
+                if (!Python.isStarted()) {
+                    Python.start(AndroidPlatform(this))
+                }
+                val module = Python.getInstance().getModule("ptos_android_server")
+                val port = module.callAttr(
+                    "start_server",
+                    "/storage/emulated/0/PTOS-Android-Prototype"
+                ).toInt()
+
+                runOnUiThread {
+                    val view = WebView(this).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        webViewClient = WebViewClient()
+                        loadUrl("http://127.0.0.1:$port/")
+                    }
+                    webView = view
+                    setContentView(view)
+                }
+            } catch (error: Exception) {
+                serverStarted = false
+                runOnUiThread {
+                    showStartupScreen()
+                    Toast.makeText(this, "Could not start PTOS prototype: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        webView?.destroy()
+        executor.shutdown()
+        super.onDestroy()
+    }
+}
