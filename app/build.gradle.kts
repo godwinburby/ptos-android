@@ -36,7 +36,7 @@ chaquopy {
 // Stage the pinned PTOS source and web assets; the original repository is untouched.
 val stagePtOSRuntime by tasks.registering(Copy::class) {
     from(rootProject.file("vendor/ptos")) {
-        include("ptos.py", "ptos_service.py", "ptos_todo.py", "ptos_widgets.py")
+        include("ptos.py", "ptos_service.py", "ptos_todo.py", "ptos_widgets.py", "ptos_web.py")
         include("starters/**", "web_templates/**", "web_static/**")
     }
     into(layout.projectDirectory.dir("src/main/python/ptos_runtime"))
