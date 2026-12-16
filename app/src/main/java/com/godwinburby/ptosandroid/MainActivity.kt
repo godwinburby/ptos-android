@@ -1,24 +1,21 @@
 package com.godwinburby.ptosandroid
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
-import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.util.concurrent.Executors
 
-class MainActivity : ComponentActivity() {
+class MainActivity : android.app.Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var webView: WebView? = null
     @Volatile private var serverStarted = false
