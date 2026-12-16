@@ -21,6 +21,7 @@ import android.widget.TextView
 import android.text.InputType
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.widget.FrameLayout
 import android.widget.Toast
 import com.chaquo.python.Python
 import com.chaquo.python.PyObject
@@ -386,17 +387,6 @@ class MainActivity : android.app.Activity() {
                 recoveryAttempts = 0
                 runOnUiThread {
                     val view = WebView(this).apply {
-                        // Android 15 enforces edge-to-edge for targetSdk 35. Keep the
-                        // PTOS page below the status bar instead of drawing beneath it.
-                        setOnApplyWindowInsetsListener { target, insets ->
-                            val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                insets.getInsets(WindowInsets.Type.statusBars()).top
-                            } else {
-                                insets.systemWindowInsetTop
-                            }
-                            target.setPadding(0, topInset, 0, 0)
-                            insets
-                        }
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         webViewClient = object : WebViewClient() {
@@ -450,7 +440,29 @@ class MainActivity : android.app.Activity() {
                         loadUrl("http://127.0.0.1:$port/")
                     }
                     webView = view
-                    setContentView(view)
+                    // Apply the status-bar inset to a native parent container.
+                    // The WebView itself may consume window insets, so handle them
+                    // at the content root on Android 15+.
+                    val contentRoot = FrameLayout(this).apply {
+                        setOnApplyWindowInsetsListener { root, insets ->
+                            val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                insets.getInsets(WindowInsets.Type.statusBars()).top
+                            } else {
+                                insets.systemWindowInsetTop
+                            }
+                            root.setPadding(0, topInset, 0, 0)
+                            insets
+                        }
+                        addView(
+                            view,
+                            FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                    }
+                    setContentView(contentRoot)
+                    contentRoot.requestApplyInsets()
                     monitorHandler.removeCallbacks(healthMonitor)
                     monitorHandler.postDelayed(healthMonitor, 8000)
                 }
