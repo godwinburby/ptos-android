@@ -3,6 +3,7 @@ package com.godwinburby.ptosandroid
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import android.webkit.WebView
@@ -27,7 +28,7 @@ class MainActivity : android.app.Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (Environment.isExternalStorageManager() && !serverStarted) {
+        if ((hasSharedStorageAccess() || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) && !serverStarted) {
             startPythonServer()
         }
     }
@@ -48,8 +49,11 @@ class MainActivity : android.app.Activity() {
         setContentView(layout)
     }
 
+    private fun hasSharedStorageAccess(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+
     private fun requestStorageAccess() {
-        if (Environment.isExternalStorageManager()) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || hasSharedStorageAccess()) {
             startPythonServer()
             return
         }
@@ -74,10 +78,12 @@ class MainActivity : android.app.Activity() {
                     Python.start(AndroidPlatform(this))
                 }
                 val module = Python.getInstance().getModule("ptos_android_server")
-                val port = module.callAttr(
-                    "start_server",
+                val testDataPath = if (hasSharedStorageAccess()) {
                     "/storage/emulated/0/PTOS-Android-Prototype"
-                ).toInt()
+                } else {
+                    java.io.File(getExternalFilesDir(null), "PTOS-Android-Prototype").absolutePath
+                }
+                val port = module.callAttr("start_server", testDataPath).toInt()
 
                 runOnUiThread {
                     val view = WebView(this).apply {
