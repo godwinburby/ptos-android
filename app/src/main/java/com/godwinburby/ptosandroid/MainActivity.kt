@@ -1,6 +1,8 @@
 package com.godwinburby.ptosandroid
 
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
@@ -10,6 +12,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.chaquo.python.Python
@@ -47,6 +50,48 @@ class MainActivity : android.app.Activity() {
         layout.addView(Button(this).apply {
             text = "Grant shared-storage access"
             setOnClickListener { requestStorageAccess() }
+        })
+        setContentView(layout)
+    }
+
+
+    private fun showErrorScreen(details: String) {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 48, 32, 32)
+        }
+        layout.addView(TextView(this).apply {
+            text = "PTOS could not start"
+            textSize = 22f
+        })
+        layout.addView(TextView(this).apply {
+            text = "Please copy the complete diagnostic below and send it to ChatGPT. The short Android notification may truncate the error."
+            textSize = 15f
+            setPadding(0, 16, 0, 16)
+        })
+        val errorText = TextView(this).apply {
+            text = details
+            textSize = 13f
+            setTextIsSelectable(true)
+            setPadding(16, 16, 16, 16)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(errorText)
+        }
+        layout.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        layout.addView(Button(this).apply {
+            text = "Copy complete error"
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("PTOS startup error", details))
+                Toast.makeText(this@MainActivity, "Full error copied. Paste it into ChatGPT.", Toast.LENGTH_LONG).show()
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = "Retry PTOS"
+            setOnClickListener { startPythonServer() }
         })
         setContentView(layout)
     }
@@ -95,12 +140,19 @@ class MainActivity : android.app.Activity() {
                     webView = view
                     setContentView(view)
                 }
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
                 serverStarted = false
-                runOnUiThread {
-                    showStartupScreen()
-                    Toast.makeText(this, "Could not start PTOS: ${error.message}", Toast.LENGTH_LONG).show()
+                val details = buildString {
+                    appendLine("PTOS Android startup failed")
+                    appendLine()
+                    appendLine(error.toString())
+                    val trace = error.stackTraceToString()
+                    if (trace.isNotBlank() && trace != error.toString()) {
+                        appendLine()
+                        append(trace)
+                    }
                 }
+                runOnUiThread { showErrorScreen(details) }
             }
         }
     }
