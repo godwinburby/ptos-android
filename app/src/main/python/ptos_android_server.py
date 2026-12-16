@@ -43,10 +43,13 @@ def start_server(data_dir):
     os.environ["PTOS_HOME"] = workspace
     os.environ["PTOS_BACKUP_DIR"] = os.path.join(workspace, "backups")
     os.environ["PTOS_ANDROID"] = "1"
+    os.environ["DESKTOP_MODE"] = "1"  # Keep packaged application code read-only.
     if runtime_dir not in sys.path:
         sys.path.insert(0, runtime_dir)
 
     import ptos
+    # Do not perform PTOS's GitHub version bootstrap from the packaged runtime.
+    ptos.init_version = lambda: None
     ptos.init_ptos(demo=False)
 
     import ptos_web
