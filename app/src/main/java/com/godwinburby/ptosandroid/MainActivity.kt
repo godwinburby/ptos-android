@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -26,12 +28,47 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : android.app.Activity() {
     private val executor = Executors.newSingleThreadExecutor()
+    private val monitorHandler = Handler(Looper.getMainLooper())
+    private val monitorInFlight = AtomicBoolean(false)
     private var webView: WebView? = null
     @Volatile private var serverStarted = false
+    @Volatile private var activePort = 0
+    private var activeWorkspacePath = ""
+    private var consecutiveHealthFailures = 0
+    private var recoveryAttempts = 0
     private var pythonModule: PyObject? = null
+
+    private val healthMonitor = object : Runnable {
+        override fun run() {
+            if (!serverStarted || isFinishing || isDestroyed) return
+            if (!monitorInFlight.compareAndSet(false, true)) {
+                monitorHandler.postDelayed(this, 8000)
+                return
+            }
+            executor.execute {
+                try {
+                    if (isServerHealthy(activePort)) {
+                        consecutiveHealthFailures = 0
+                        recoveryAttempts = 0
+                    } else {
+                        consecutiveHealthFailures += 1
+                        if (consecutiveHealthFailures >= 2) recoverFlaskServer()
+                    }
+                } finally {
+                    monitorInFlight.set(false)
+                    if (serverStarted && !isFinishing && !isDestroyed) {
+                        monitorHandler.postDelayed(this, 8000)
+                    }
+                }
+            }
+        }
+    }
     private val workspaceMarker = ".ptos_android_integration_test"
     private val sourceWorkspace = File("/storage/emulated/0/ptos-data")
     private val targetWorkspace by lazy { File(filesDir, "ptos-workspace") }
@@ -342,6 +379,10 @@ class MainActivity : android.app.Activity() {
                 val module = Python.getInstance().getModule("ptos_android_server")
                 pythonModule = module
                 val port = module.callAttr("start_server", workspacePath).toInt()
+                activePort = port
+                activeWorkspacePath = workspacePath
+                consecutiveHealthFailures = 0
+                recoveryAttempts = 0
                 runOnUiThread {
                     val view = WebView(this).apply {
                         settings.javaScriptEnabled = true
@@ -398,6 +439,8 @@ class MainActivity : android.app.Activity() {
                     }
                     webView = view
                     setContentView(view)
+                    monitorHandler.removeCallbacks(healthMonitor)
+                    monitorHandler.postDelayed(healthMonitor, 8000)
                 }
             } catch (error: Throwable) {
                 serverStarted = false
@@ -407,7 +450,70 @@ class MainActivity : android.app.Activity() {
         }
     }
 
+    private fun isServerHealthy(port: Int): Boolean {
+        if (port <= 0) return false
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL("http://127.0.0.1:$port/android/health").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2000
+                readTimeout = 2000
+                useCaches = false
+            }
+            connection.responseCode == 200
+        } catch (_: Exception) {
+            false
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    // Runs on the background executor. Flask is restarted only while this
+    // Activity is alive; Android process death is handled on the next app launch.
+    private fun recoverFlaskServer() {
+        if (!serverStarted || recoveryAttempts >= 3) {
+            if (recoveryAttempts >= 3) {
+                serverStarted = false
+                runOnUiThread {
+                    showErrorScreen(
+                        "PTOS server did not recover after three attempts. " +
+                        "Your data folder has not been changed by this recovery process. " +
+                        "Return to the startup screen and open the shared workspace again."
+                    )
+                }
+            }
+            return
+        }
+
+        recoveryAttempts += 1
+        try {
+            val module = pythonModule ?: throw IllegalStateException("PTOS Python runtime is unavailable.")
+            module.callAttr("stop_server")
+            Thread.sleep(500L)
+            val newPort = module.callAttr("start_server", activeWorkspacePath).toInt()
+            if (!isServerHealthy(newPort)) {
+                throw IllegalStateException("Flask restarted but its health endpoint did not respond.")
+            }
+            activePort = newPort
+            consecutiveHealthFailures = 0
+            recoveryAttempts = 0
+            runOnUiThread {
+                webView?.loadUrl("http://127.0.0.1:$newPort/")
+                Toast.makeText(this, "PTOS connection recovered.", Toast.LENGTH_SHORT).show()
+            }
+        } catch (error: Throwable) {
+            if (recoveryAttempts >= 3) {
+                serverStarted = false
+                val details = "PTOS server recovery failed after three attempts.\n\n" +
+                    error.toString() + "\n\n" + error.stackTraceToString()
+                runOnUiThread { showErrorScreen(details) }
+            }
+        }
+    }
+
     override fun onDestroy() {
+        serverStarted = false
+        monitorHandler.removeCallbacks(healthMonitor)
         webView?.destroy()
         try { pythonModule?.callAttr("stop_server") } catch (_: Exception) { }
         executor.shutdown()
