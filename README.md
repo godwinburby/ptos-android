@@ -45,4 +45,8 @@ The intended source relationship is a pinned Git submodule at `vendor/ptos`, poi
 - A successful Gradle build is not sufficient acceptance: test on a physical device.
 - Use disposable test data until the prototype passes acceptance tests.
 
-See [PROJECT_PLAN.md](PROJECT_PLAN.md) for detailed scope and acceptance criteria.
+## Prototype scaffold
+
+The initial Kotlin + Chaquopy + Flask + WebView scaffold is now present. Its first test writes only `prototype-test.txt` into a separate `PTOS-Android-Prototype` folder. On Android 11 and later it requests the special all-files-access permission for this isolated prototype test; older Android versions use app-specific external storage. This permission choice is for sideloaded prototype evaluation only and must be reviewed before any Google Play distribution.
+
+The scaffold has not yet been confirmed by a successful Gradle build or a physical-device test. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for detailed scope and acceptance criteria.
