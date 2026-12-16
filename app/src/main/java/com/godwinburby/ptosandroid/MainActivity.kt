@@ -13,6 +13,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewDatabase
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -75,9 +76,36 @@ class MainActivity : android.app.Activity() {
     private val sourceWorkspace = File("/storage/emulated/0/ptos-data")
     private val targetWorkspace by lazy { File(filesDir, "ptos-workspace") }
 
+    private val appPrefs by lazy { getSharedPreferences("ptos_android_settings", MODE_PRIVATE) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        showStartupScreen()
+        openSavedWorkspaceOrShowSetup()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!serverStarted && !isFinishing) openSavedWorkspaceOrShowSetup()
+    }
+
+    private fun openSavedWorkspaceOrShowSetup() {
+        if (serverStarted || isFinishing || isDestroyed) return
+        val path = appPrefs.getString("workspace_path", sourceWorkspace.absolutePath) ?: sourceWorkspace.absolutePath
+        val folder = File(path)
+        val valid = folder.isDirectory &&
+            File(folder, "config/config.toml").isFile &&
+            File(folder, "records").isDirectory &&
+            File(folder, "notes").isDirectory
+        if (!valid) {
+            showStartupScreen()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            showStartupScreen()
+            return
+        }
+        appPrefs.edit().putString("workspace_path", path).apply()
+        startPythonServer(path)
     }
 
     private fun showStartupScreen() {
@@ -105,6 +133,7 @@ class MainActivity : android.app.Activity() {
                     Toast.makeText(this@MainActivity, "Grant shared-storage access first.", Toast.LENGTH_LONG).show()
                     requestStorageAccess()
                 } else {
+                    appPrefs.edit().putString("workspace_path", sourceWorkspace.absolutePath).apply()
                     startPythonServer(sourceWorkspace.absolutePath)
                 }
             }
@@ -162,6 +191,7 @@ class MainActivity : android.app.Activity() {
                     sourceWorkspace.absolutePath,
                     withDemoData
                 )
+                appPrefs.edit().putString("workspace_path", sourceWorkspace.absolutePath).apply()
                 runOnUiThread {
                     Toast.makeText(
                         this,
@@ -397,6 +427,12 @@ class MainActivity : android.app.Activity() {
                                 realm: String
                             ) {
                                 runOnUiThread {
+                                    val cached = WebViewDatabase.getInstance(this@MainActivity)
+                                        .getHttpAuthUsernamePassword(host, realm)
+                                    if (cached != null) {
+                                        handler.proceed(cached[0], cached[1])
+                                        return@runOnUiThread
+                                    }
                                     val usernameInput = EditText(this@MainActivity).apply {
                                         hint = "PTOS username"
                                         setSingleLine(true)
@@ -428,6 +464,8 @@ class MainActivity : android.app.Activity() {
                                             if (username.isBlank() || password.isBlank()) {
                                                 Toast.makeText(this@MainActivity, "Enter both username and password.", Toast.LENGTH_SHORT).show()
                                             } else {
+                                                WebViewDatabase.getInstance(this@MainActivity)
+                                                    .setHttpAuthUsernamePassword(host, realm, username, password)
                                                 handler.proceed(username, password)
                                                 dialog.dismiss()
                                             }
