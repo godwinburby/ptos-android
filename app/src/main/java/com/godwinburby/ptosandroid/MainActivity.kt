@@ -268,7 +268,7 @@ class MainActivity : android.app.Activity() {
                                     val passwordInput = EditText(this@MainActivity).apply {
                                         hint = "PTOS password"
                                         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                                        singleLine = true
+                                        setSingleLine(true)
                                     }
                                     val fields = LinearLayout(this@MainActivity).apply {
                                         orientation = LinearLayout.VERTICAL
