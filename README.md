@@ -1,52 +1,50 @@
 # PTOS Android
 
-Native Android host for the existing PTOS application.
-
-The canonical PTOS application remains in [godwinburby/ptos](https://github.com/godwinburby/ptos) and must continue to work independently on Windows, Linux, Termux and as a PWA.
+Native Android host for the existing PTOS application. The canonical application remains in https://github.com/godwinburby/ptos and must continue to work independently on Windows, Linux, Termux and as a PWA.
 
 ## Principles
 
-- Reuse existing PTOS Python business logic and the Flask/Jinja/HTML/CSS/JavaScript interface wherever practical.
+- Reuse the existing PTOS Python business logic and Flask/Jinja/HTML/CSS/JavaScript interface.
 - Do not rewrite working business logic in Kotlin.
-- Keep the original `ptos` repository authoritative; Android-specific code belongs here.
+- Keep the original PTOS repository authoritative; Android-specific code belongs here.
 - Preserve text-file formats, TOML configuration, schemas and existing file-safety mechanisms.
 - Never overwrite, migrate or modify existing user data without explicit approval and a verified backup.
 - Bind the local Flask server to loopback only; never expose it to the LAN.
-- Prefer user-configurable shared Android storage when permissions and filesystem behaviour allow it; provide app-private storage as a fallback.
+- Use a separate, clearly marked integration-test workspace until storage and import/export are deliberately designed.
 - Do not claim Syncthing compatibility until cross-process locking, atomic writes and real-device behaviour have been tested.
 
-## Intended architecture
+## Architecture
 
 | Component | Responsibility |
 |---|---|
-| Kotlin | Android lifecycle, permissions, storage selection, notifications and app shell |
+| Kotlin | Android lifecycle, permissions and app shell |
 | Chaquopy | Embedded Python runtime |
-| Existing PTOS Python modules | Application logic and data operations |
+| vendor/ptos | Pinned canonical PTOS source |
+| Gradle staging task | Stages required Python modules, starters, templates and static assets |
+| Existing PTOS modules | Application logic and data operations |
 | Flask + Werkzeug | Local HTTP server bound to 127.0.0.1 |
 | Android WebView | Displays the existing PTOS web interface |
-| Android storage layer | Configures PTOS_HOME and handles import/export |
+| Android storage | Supplies PTOS_HOME for the isolated test workspace |
 
-The intended source relationship is a pinned Git submodule at `vendor/ptos`, pointing to the canonical PTOS repository. Build-time staging will package only the Python modules and web assets needed by Android.
+The original repository is included as a pinned Git submodule. The Android build stages the required source and assets from that revision; it does not modify the original repository.
 
-## Milestones
+## Current integration milestone
 
-1. Source audit.
-2. Minimal Python + Flask + WebView + text-file APK prototype.
-3. PTOS integration.
-4. Android storage and safe import/export.
-5. Synchronization investigation.
-6. Physical-device validation.
-7. Reproducible GitHub Actions builds and APK distribution.
+The Android adapter sets PTOS_HOME and PTOS_BACKUP_DIR before importing PTOS, uses a dedicated PTOS-Android-Integration-Test folder, refuses to use an unmarked non-empty folder, initializes without demo data, imports the existing ptos_web.app, and serves it on 127.0.0.1. It also provides /android/health.
 
-## Safety
+Gradle stages ptos.py, ptos_service.py, ptos_todo.py, ptos_widgets.py, starters/, web_templates/ and web_static/ from the pinned submodule. The staged directory is generated during the build and is not committed.
 
-- The original PTOS repository is not modified by work here unless separately approved.
-- No production data migration or destructive operation is part of the prototype.
-- A successful Gradle build is not sufficient acceptance: test on a physical device.
-- Use disposable test data until the prototype passes acceptance tests.
+## Build and test
 
-## Prototype scaffold
+GitHub Actions builds a debug APK. Install it only for the isolated integration test. The expected shared workspace is /storage/emulated/0/PTOS-Android-Integration-Test. If shared-storage access is unavailable, Android uses the app-specific external files directory instead.
 
-The initial Kotlin + Chaquopy + Flask + WebView scaffold is now present. Its first test writes only `prototype-test.txt` into a separate `PTOS-Android-Prototype` folder. On Android 11 and later it requests the special all-files-access permission for this isolated prototype test; older Android versions use app-specific external storage. This permission choice is for sideloaded prototype evaluation only and must be reviewed before any Google Play distribution.
+Acceptance requires the actual PTOS home screen to load on a physical Android device, core read/write flows to work against disposable data, and the Android health endpoint to report the isolated workspace. A successful Gradle build alone is not acceptance.
 
-The scaffold has not yet been confirmed by a successful Gradle build or a physical-device test. See [PROJECT_PLAN.md](PROJECT_PLAN.md) for detailed scope and acceptance criteria.
+## Safety and limitations
+
+- The original PTOS repository is not modified by this work.
+- No production data migration is part of this milestone.
+- Do not copy live PTOS data into the test workspace.
+- The prototype currently requests Android all-files access to validate shared-storage behaviour. This is for sideloaded testing only; revisit before any Play Store distribution.
+- Background reminders, Android notifications, lifecycle recovery, SAF import/export and Syncthing are not yet integrated.
+- A successful APK build does not establish physical-device acceptance.
