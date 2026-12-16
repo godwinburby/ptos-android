@@ -1,99 +1,83 @@
+"""Android adapter for the existing PTOS Flask application."""
 import os
-import tempfile
+import sys
 import threading
-from datetime import datetime, timezone
+from werkzeug.serving import make_server
 
-from flask import Flask, jsonify
-
-app = Flask(__name__)
 _server = None
 _server_thread = None
-_data_dir = None
+_workspace_marker = ".ptos_android_integration_test"
 
 
-@app.get("/")
-def index():
-    return """
-    <!doctype html>
-    <html lang="en">
-    <head>
-      <meta name="viewport" content="width=device-width, initial-scale=1">
-      <title>PTOS Android prototype</title>
-      <style>
-        body { font: 16px system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
-        button { padding: .8rem 1rem; font-size: 1rem; }
-        pre { white-space: pre-wrap; background: #f2f2f2; padding: 1rem; border-radius: .5rem; }
-      </style>
-    </head>
-    <body>
-      <h1>PTOS Android prototype</h1>
-      <p>This page is served by Flask running inside the Android app.</p>
-      <p>It writes only a disposable test file in <code>PTOS-Android-Prototype</code>.
-      Your existing PTOS data is not accessed.</p>
-      <button id="write">Write test file</button>
-      <pre id="result">Waiting for test...</pre>
-      <script>
-        document.getElementById("write").addEventListener("click", async () => {
-          const result = document.getElementById("result");
-          result.textContent = "Writing...";
-          try {
-            const response = await fetch("/api/write-test", {method: "POST"});
-            const data = await response.json();
-            result.textContent = JSON.stringify(data, null, 2);
-          } catch (error) {
-            result.textContent = String(error);
-          }
-        });
-      </script>
-    </body>
-    </html>
-    """
-
-
-@app.post("/api/write-test")
-def write_test():
-    os.makedirs(_data_dir, exist_ok=True)
-    target = os.path.join(_data_dir, "prototype-test.txt")
-    content = (
-        "PTOS Android shared-storage prototype test\n"
-        f"Written: {datetime.now(timezone.utc).isoformat()}\n"
-        "This file is disposable and is not part of the user's live PTOS data.\n"
-    )
-
-    fd, temporary = tempfile.mkstemp(prefix=".ptos-test-", dir=_data_dir, text=True)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, target)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
-
-    return jsonify({"ok": True, "file": target, "content": content})
-
-
-@app.get("/health")
-def health():
-    return jsonify({"ok": True, "service": "ptos-android-prototype"})
+def _prepare_workspace(data_dir):
+    data_dir = os.path.abspath(data_dir)
+    os.makedirs(data_dir, exist_ok=True)
+    marker = os.path.join(data_dir, _workspace_marker)
+    existing = os.listdir(data_dir)
+    if not existing:
+        with open(marker, "w", encoding="utf-8") as handle:
+            handle.write(
+                "Disposable PTOS Android integration-test workspace.\n"
+                "Not connected to the user's live PTOS data.\n"
+            )
+    elif not os.path.isfile(marker):
+        raise RuntimeError(
+            "The integration-test folder is not empty and has no PTOS Android "
+            "marker. Refusing to use or modify it."
+        )
+    return data_dir
 
 
 def start_server(data_dir):
-    global _server, _server_thread, _data_dir
+    global _server, _server_thread
     if _server is not None:
         return _server.server_port
 
-    _data_dir = data_dir
-    os.makedirs(_data_dir, exist_ok=True)
+    runtime_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ptos_runtime")
+    if not os.path.isdir(runtime_dir):
+        raise RuntimeError("PTOS runtime files were not packaged in this APK.")
 
-    from werkzeug.serving import make_server
+    workspace = _prepare_workspace(data_dir)
+
+    # PTOS fixes BASE_DIR during import, so configure paths first.
+    os.environ["PTOS_HOME"] = workspace
+    os.environ["PTOS_BACKUP_DIR"] = os.path.join(workspace, "backups")
+    os.environ["PTOS_ANDROID"] = "1"
+    if runtime_dir not in sys.path:
+        sys.path.insert(0, runtime_dir)
+
+    import ptos
+    ptos.init_ptos(demo=False)
+
+    import ptos_web
+    app = ptos_web.app
+
+    @app.get("/android/health")
+    def android_health():
+        return {
+            "ok": True,
+            "service": "ptos-android",
+            "workspace": workspace,
+            "ptos_home": ptos.BASE_DIR,
+        }
 
     _server = make_server("127.0.0.1", 0, app, threaded=True)
     _server_thread = threading.Thread(
         target=_server.serve_forever,
-        name="ptos-flask-server",
+        name="ptos-android-flask",
         daemon=True,
     )
     _server_thread.start()
     return _server.server_port
+
+
+def stop_server():
+    global _server, _server_thread
+    server, thread = _server, _server_thread
+    _server = None
+    _server_thread = None
+    if server is not None:
+        server.shutdown()
+        server.server_close()
+    if thread is not None and thread.is_alive():
+        thread.join(timeout=2.0)
