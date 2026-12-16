@@ -77,6 +77,7 @@ class MainActivity : android.app.Activity() {
     private val targetWorkspace by lazy { File(filesDir, "ptos-workspace") }
 
     private val appPrefs by lazy { getSharedPreferences("ptos_android_settings", MODE_PRIVATE) }
+    private val authRetryUsed = mutableSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -427,12 +428,16 @@ class MainActivity : android.app.Activity() {
                                 realm: String
                             ) {
                                 runOnUiThread {
-                                    val cached = WebViewDatabase.getInstance(this@MainActivity)
-                                        .getHttpAuthUsernamePassword(host, realm)
-                                    if (cached != null) {
+                                    // Cache against stable loopback host because Flask uses an ephemeral port.
+                                    val authHost = host.substringBefore(":")
+                                    val authKey = "$" + "authHost|$" + "realm"
+                                    val authDb = WebViewDatabase.getInstance(this@MainActivity)
+                                    val cached = authDb.getHttpAuthUsernamePassword(authHost, realm)
+                                    if (cached != null && authRetryUsed.add(authKey)) {
                                         handler.proceed(cached[0], cached[1])
                                         return@runOnUiThread
                                     }
+                                    if (cached != null) authDb.setHttpAuthUsernamePassword(authHost, realm, null, null)
                                     val usernameInput = EditText(this@MainActivity).apply {
                                         hint = "PTOS username"
                                         setSingleLine(true)
@@ -464,8 +469,7 @@ class MainActivity : android.app.Activity() {
                                             if (username.isBlank() || password.isBlank()) {
                                                 Toast.makeText(this@MainActivity, "Enter both username and password.", Toast.LENGTH_SHORT).show()
                                             } else {
-                                                WebViewDatabase.getInstance(this@MainActivity)
-                                                    .setHttpAuthUsernamePassword(host, realm, username, password)
+                                                authDb.setHttpAuthUsernamePassword(authHost, realm, username, password)
                                                 handler.proceed(username, password)
                                                 dialog.dismiss()
                                             }
