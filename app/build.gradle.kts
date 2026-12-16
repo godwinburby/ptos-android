@@ -20,12 +20,6 @@ android {
         }
     }
 
-    sourceSets {
-        getByName("main") {
-            python.srcDir("src/main/python")
-        }
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
