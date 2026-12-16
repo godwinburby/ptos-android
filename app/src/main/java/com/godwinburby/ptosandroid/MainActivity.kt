@@ -56,6 +56,10 @@ class MainActivity : android.app.Activity() {
             setPadding(0, 20, 0, 24)
         })
         layout.addView(Button(this).apply {
+            text = "Set up a new PTOS workspace"
+            setOnClickListener { showFirstRunSetupChoices() }
+        })
+        layout.addView(Button(this).apply {
             text = "Open shared live PTOS workspace"
             setOnClickListener {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
@@ -75,6 +79,63 @@ class MainActivity : android.app.Activity() {
             setOnClickListener { requestStorageAccess() }
         })
         setContentView(layout)
+    }
+
+    private fun showFirstRunSetupChoices() {
+        AlertDialog.Builder(this)
+            .setTitle("Set up PTOS")
+            .setMessage(
+                "This creates /storage/emulated/0/ptos-data and the separate " +
+                "/storage/emulated/0/ptos-backups folder. Setup is allowed only when " +
+                "ptos-data does not exist or is completely empty. Existing data is never overwritten."
+            )
+            .setItems(arrayOf(
+                "Start with demo data (recommended)",
+                "Start with an empty workspace"
+            )) { _, which ->
+                createNewWorkspace(withDemoData = (which == 0))
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun createNewWorkspace(withDemoData: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            Toast.makeText(this, "Grant shared-storage access before setting up PTOS.", Toast.LENGTH_LONG).show()
+            requestStorageAccess()
+            return
+        }
+        setContentView(TextView(this).apply {
+            text = if (withDemoData) {
+                "Creating PTOS with sample data…\n\nThe app will create and verify the first backup before opening."
+            } else {
+                "Creating an empty PTOS workspace…\n\nThe app will create and verify the first backup before opening."
+            }
+            textSize = 18f
+            setPadding(40, 80, 40, 40)
+        })
+        executor.execute {
+            try {
+                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                val module = Python.getInstance().getModule("ptos_android_server")
+                module.callAttr(
+                    "create_workspace",
+                    sourceWorkspace.absolutePath,
+                    withDemoData
+                )
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "PTOS workspace created. Initial backup verified.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    startPythonServer(sourceWorkspace.absolutePath)
+                }
+            } catch (error: Throwable) {
+                val details = "PTOS first-time setup failed\n\n" + error.toString() + "\n\n" + error.stackTraceToString()
+                runOnUiThread { showErrorScreen(details) }
+            }
+        }
     }
 
     private fun backupSharedWorkspaceNow() {
