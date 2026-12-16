@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.chaquo.python.Python
+import com.chaquo.python.PyObject
 import com.chaquo.python.android.AndroidPlatform
 import java.util.concurrent.Executors
 
@@ -20,6 +21,7 @@ class MainActivity : android.app.Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private var webView: WebView? = null
     @Volatile private var serverStarted = false
+    private var pythonModule: PyObject? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,7 +41,7 @@ class MainActivity : android.app.Activity() {
             setPadding(40, 80, 40, 40)
         }
         layout.addView(TextView(this).apply {
-            text = "PTOS Android prototype\n\nThis first test uses a separate disposable folder named PTOS-Android-Prototype. It will not touch your existing PTOS data."
+            text = "PTOS Android integration test\n\nThis build runs the original PTOS Flask application using a new, isolated workspace named PTOS-Android-Integration-Test. It will not use your existing PTOS data."
             textSize = 18f
         })
         layout.addView(Button(this).apply {
@@ -74,17 +76,15 @@ class MainActivity : android.app.Activity() {
         serverStarted = true
         executor.execute {
             try {
-                if (!Python.isStarted()) {
-                    Python.start(AndroidPlatform(this))
-                }
+                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
                 val module = Python.getInstance().getModule("ptos_android_server")
-                val testDataPath = if (hasSharedStorageAccess()) {
-                    "/storage/emulated/0/PTOS-Android-Prototype"
+                pythonModule = module
+                val workspacePath = if (hasSharedStorageAccess()) {
+                    "/storage/emulated/0/PTOS-Android-Integration-Test"
                 } else {
-                    java.io.File(getExternalFilesDir(null) ?: filesDir, "PTOS-Android-Prototype").absolutePath
+                    java.io.File(getExternalFilesDir(null) ?: filesDir, "PTOS-Android-Integration-Test").absolutePath
                 }
-                val port = module.callAttr("start_server", testDataPath).toInt()
-
+                val port = module.callAttr("start_server", workspacePath).toInt()
                 runOnUiThread {
                     val view = WebView(this).apply {
                         settings.javaScriptEnabled = true
@@ -99,7 +99,7 @@ class MainActivity : android.app.Activity() {
                 serverStarted = false
                 runOnUiThread {
                     showStartupScreen()
-                    Toast.makeText(this, "Could not start PTOS prototype: ${error.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Could not start PTOS: ${error.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -107,6 +107,7 @@ class MainActivity : android.app.Activity() {
 
     override fun onDestroy() {
         webView?.destroy()
+        try { pythonModule?.callAttr("stop_server") } catch (_: Exception) { }
         executor.shutdown()
         super.onDestroy()
     }
