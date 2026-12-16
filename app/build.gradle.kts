@@ -47,3 +47,7 @@ tasks.named("preBuild") { dependsOn(stagePtOSRuntime) }
 tasks.matching { it.name.endsWith("PythonSources") }.configureEach {
     dependsOn(stagePtOSRuntime)
 }
+
+dependencies {
+    implementation("androidx.documentfile:documentfile:1.0.1")
+}
