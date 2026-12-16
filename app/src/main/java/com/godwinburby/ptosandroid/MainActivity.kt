@@ -30,7 +30,7 @@ class MainActivity : android.app.Activity() {
     private var pythonModule: PyObject? = null
     private val workspaceMarker = ".ptos_android_integration_test"
     private val sourceWorkspace = File("/storage/emulated/0/ptos-data")
-    private val targetWorkspace = File(filesDir, "ptos-workspace")
+    private val targetWorkspace by lazy { File(filesDir, "ptos-workspace") }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
