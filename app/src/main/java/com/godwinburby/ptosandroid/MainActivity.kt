@@ -3,6 +3,7 @@ package com.godwinburby.ptosandroid
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
@@ -11,9 +12,12 @@ import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.text.InputType
+import android.view.ViewGroup
 import android.widget.Toast
 import com.chaquo.python.Python
 import com.chaquo.python.PyObject
@@ -248,7 +252,54 @@ class MainActivity : android.app.Activity() {
                     val view = WebView(this).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        webViewClient = WebViewClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun onReceivedHttpAuthRequest(
+                                view: WebView,
+                                handler: android.webkit.HttpAuthHandler,
+                                host: String,
+                                realm: String
+                            ) {
+                                runOnUiThread {
+                                    val usernameInput = EditText(this@MainActivity).apply {
+                                        hint = "PTOS username"
+                                        singleLine = true
+                                        setText("godwin")
+                                    }
+                                    val passwordInput = EditText(this@MainActivity).apply {
+                                        hint = "PTOS password"
+                                        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                                        singleLine = true
+                                    }
+                                    val fields = LinearLayout(this@MainActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        setPadding(48, 8, 48, 0)
+                                        addView(usernameInput)
+                                        addView(passwordInput)
+                                    }
+                                    val dialog = AlertDialog.Builder(this@MainActivity)
+                                        .setTitle("PTOS sign in")
+                                        .setMessage("Enter the credentials configured in this PTOS workspace.")
+                                        .setView(fields)
+                                        .setPositiveButton("Sign in", null)
+                                        .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
+                                        .setOnCancelListener { handler.cancel() }
+                                        .create()
+                                    dialog.setOnShowListener {
+                                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                            val username = usernameInput.text.toString()
+                                            val password = passwordInput.text.toString()
+                                            if (username.isBlank() || password.isBlank()) {
+                                                Toast.makeText(this@MainActivity, "Enter both username and password.", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                handler.proceed(username, password)
+                                                dialog.dismiss()
+                                            }
+                                        }
+                                    }
+                                    dialog.show()
+                                }
+                            }
+                        }
                         loadUrl("http://127.0.0.1:$port/")
                     }
                     webView = view
