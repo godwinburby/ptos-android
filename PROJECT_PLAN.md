@@ -1,86 +1,55 @@
 # PTOS Android — Project Plan
 
-## Objective
+## Goal
 
-Package the existing PTOS application as a native Android app while reusing its Python logic and web interface. Keep this Android implementation separate from the canonical PTOS repository.
+Create a native Android application that runs the canonical PTOS application locally, reusing its Python business logic, Flask routes, templates and static assets. Keep the original PTOS repository independently usable on desktop, Termux and as a PWA.
 
-## Repository relationship
+## Architecture
 
-- Canonical source: https://github.com/godwinburby/ptos
-- Android host: https://github.com/godwinburby/ptos-android
-- Consume the canonical source as a pinned submodule under `vendor/ptos`.
-- Keep Android integration and build scripts in this repository.
-- Update the submodule deliberately after reviewing upstream changes.
+- Canonical source: godwinburby/ptos, pinned as vendor/ptos.
+- Android host: Kotlin Activity and WebView.
+- Python runtime: Chaquopy.
+- HTTP: Werkzeug server bound exclusively to 127.0.0.1.
+- Application: existing ptos_web.app.
+- Storage: explicit PTOS_HOME, set before importing any PTOS module.
+- Android-only adapter and build staging live in this repository.
 
-## Technical approach to validate
+## Completed
 
-- Kotlin Android application.
-- Chaquopy embedded Python runtime.
-- Existing Flask application served locally using Werkzeug.
-- Bind server only to `127.0.0.1`, preferably on an available dynamic port.
-- Android WebView loads the local interface.
-- Set `PTOS_HOME` before importing PTOS modules because paths may be initialized at import time.
-- Stage required Python source, templates and static assets into the Android Python package at build time.
-- Exclude desktop-only modules and dependencies (Tkinter, tray integrations and desktop webview).
-- Verify dependency, Python, Android Gradle Plugin, Gradle, Kotlin and JDK compatibility against current official documentation before selecting final versions.
+- Created the separate Android repository and pinned the canonical PTOS source as a Git submodule.
+- Built the initial Chaquopy + Flask + WebView APK.
+- Installed and tested the initial prototype on a physical Motorola Edge 70.
+- Confirmed Flask could write a disposable test file to shared Android storage.
+- Added a Gradle staging task for PTOS Python modules, starter files, Jinja templates and static assets.
+- Replaced the demonstration Flask page with an adapter that imports the real PTOS Flask application.
+- Added a separate integration-test workspace with a marker-file safety check and demo-data seeding disabled.
 
-## Storage design
+## Current milestone: actual PTOS app on Android
 
-Preferred mode: user-configurable shared Android storage, where the required Android permission is granted and filesystem behaviour passes tests.
+The next debug APK must prove:
 
-Fallback: app-private storage.
+1. Gradle stages the pinned source and packages all required assets.
+2. Chaquopy imports the existing PTOS modules.
+3. PTOS initializes only in PTOS-Android-Integration-Test.
+4. The existing Flask home page loads in Android WebView.
+5. /android/health reports the isolated workspace.
+6. Basic read/write operations work with disposable data.
+7. No existing PTOS workspace is read, modified or migrated.
 
-The app must:
-- Never silently create a second live data set when an existing folder is selected.
-- Show the resolved data path and active storage mode.
-- Check read/write access before startup.
-- Preserve directory layout and file formats.
-- Test locks, atomic replacement, rename behaviour and concurrent writes on the actual target filesystem.
-- Offer explicit import/export through Android's Storage Access Framework where appropriate.
-- Never treat a SAF document URI as a normal POSIX path without a compatible adapter.
-- Never use live user data during prototype testing.
+## Deliberately deferred
 
-## Prototype acceptance tests
+- Production data migration.
+- User-selected SAF storage and import/export.
+- Syncthing or multi-process shared-folder synchronization.
+- Android-native notifications and reminder scheduling.
+- Persistent background service and process-death recovery.
+- Google Play distribution and permission-policy review.
 
-The first APK is accepted only when all work on a physical Android device:
+## Safety rules
 
-1. Install and launch without Termux.
-2. Start embedded Python and a Flask/Werkzeug server.
-3. Bind only to loopback and load the local page in WebView.
-4. Write a disposable test record to the selected test data folder.
-5. Read that record after closing and reopening the app.
-6. Confirm the same file is visible in an Android file manager when shared storage is selected.
-7. Handle permission denial and revocation without data loss.
-8. Stop/restart cleanly and recover if the app process is killed.
-9. Preserve existing data and never perform an implicit migration.
-
-## Lifecycle and background work
-
-The app must not assume Flask remains alive indefinitely. Kotlin owns startup, health checks, restart/recovery and WebView reload. Review PTOS background threads (housekeeping, reminders, external file watcher and startup backup) individually. Use Android-native scheduling and notifications where appropriate; do not blindly invoke desktop or Termux notification commands.
-
-## Data integrity and synchronization
-
-Before enabling concurrent Termux/native-app access or Syncthing:
-- Verify lock semantics across processes on the exact shared-storage filesystem.
-- Verify atomic writes and rename/replace semantics.
-- Test simultaneous reads and writes, interrupted writes and recovery.
-- Establish a backup and conflict-recovery procedure.
-- Start with one writer at a time.
-
-Syncthing support is an investigation milestone, not an assumed capability.
-
-## Explicit non-goals for the first prototype
-
-- Rewriting PTOS business logic in Kotlin/Java.
-- Replacing text-file storage with a database.
-- Rebuilding the UI.
-- Syncing live data.
-- Publishing to Google Play.
-- Running a permanent foreground service solely to keep Flask alive.
-
-## Approval gates
-
-- Architecture and scope are approved before substantial implementation.
-- No changes to the canonical PTOS repository without separate explicit approval.
-- No live-data migration, overwrite or destructive action without explicit approval and verified backup.
-- Review the prototype on the physical device before integrating the full application.
+- Never modify the canonical PTOS repository as part of Android work.
+- Never point the prototype at the user's live PTOS directory.
+- Never overwrite an existing non-empty integration folder without its app marker.
+- Never enable demo-data seeding in the Android integration test.
+- Do not claim physical-device success based only on CI.
+- Preserve PTOS's existing atomic-write and locking code; validate its behaviour on Android before synchronization is considered.
