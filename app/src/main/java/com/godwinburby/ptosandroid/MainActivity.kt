@@ -71,10 +71,6 @@ class MainActivity : android.app.Activity() {
             setOnClickListener { backupSharedWorkspaceNow() }
         })
         layout.addView(Button(this).apply {
-            text = "Continue with isolated test workspace"
-            setOnClickListener { startPythonServer(testWorkspacePath()) }
-        })
-        layout.addView(Button(this).apply {
             text = "Grant shared-storage access"
             setOnClickListener { requestStorageAccess() }
         })
@@ -97,7 +93,7 @@ class MainActivity : android.app.Activity() {
                 if (!Python.isStarted()) Python.start(AndroidPlatform(this))
                 val module = Python.getInstance().getModule("ptos_android_server")
                 val result = module.callAttr("backup_workspace", sourceWorkspace.absolutePath, true)
-                val path = result.asMap()[Python.getInstance().getBuiltins().get("str").call("path")]?.toString()
+                val path = result.callAttr("get", "path").toString()
                 runOnUiThread {
                     Toast.makeText(
                         this,
