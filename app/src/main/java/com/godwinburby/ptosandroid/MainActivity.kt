@@ -437,7 +437,7 @@ class MainActivity : android.app.Activity() {
                                         handler.proceed(cached[0], cached[1])
                                         return@runOnUiThread
                                     }
-                                    if (cached != null) authDb.setHttpAuthUsernamePassword(authHost, realm, null, null)
+                                    if (cached != null) authDb.clearHttpAuthUsernamePassword()
                                     val usernameInput = EditText(this@MainActivity).apply {
                                         hint = "PTOS username"
                                         setSingleLine(true)
