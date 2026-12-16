@@ -75,6 +75,63 @@ def _load_ptos(data_dir):
     return ptos
 
 
+
+
+def create_workspace(data_dir, demo=True):
+    """Create a brand-new shared workspace, optionally seeded with demo data.
+
+    Refuses to initialise any non-empty directory so existing or partial data
+    can never be overwritten by first-run setup.
+    """
+    global _ptos, _workspace
+    workspace = os.path.abspath(data_dir)
+    if workspace != LIVE_WORKSPACE:
+        raise RuntimeError("Android setup is restricted to /storage/emulated/0/ptos-data.")
+    if _ptos is not None:
+        raise RuntimeError("PTOS is already loaded. Restart the app before creating a workspace.")
+    if os.path.exists(workspace):
+        if not os.path.isdir(workspace):
+            raise RuntimeError("The PTOS workspace path exists but is not a folder.")
+        if os.listdir(workspace):
+            raise RuntimeError(
+                "The ptos-data folder is not empty. Setup was cancelled to protect existing data. "
+                "Choose Open shared live PTOS workspace instead."
+            )
+    else:
+        os.makedirs(workspace, exist_ok=False)
+
+    backup_dir = os.path.join(os.path.dirname(workspace), "ptos-backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    os.makedirs(os.path.join(workspace, "notes"), exist_ok=True)
+
+    runtime_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ptos_runtime")
+    if not os.path.isdir(runtime_dir):
+        raise RuntimeError("PTOS runtime files were not packaged in this APK.")
+    os.environ["PTOS_HOME"] = workspace
+    os.environ["PTOS_BACKUP_DIR"] = backup_dir
+    os.environ["PTOS_ANDROID"] = "1"
+    os.environ["DESKTOP_MODE"] = "1"
+    if runtime_dir not in sys.path:
+        sys.path.insert(0, runtime_dir)
+
+    import ptos
+    ptos.init_version = lambda: None
+    ptos.init_ptos(demo=bool(demo))
+    _ptos = ptos
+    _workspace = workspace
+
+    result = backup_workspace(workspace, force=True)
+    if not result.get("created") or not result.get("path"):
+        _ptos = None
+        _workspace = None
+        raise RuntimeError("Initial backup could not be confirmed. PTOS was not opened.")
+    return {
+        "ok": True,
+        "demo": bool(demo),
+        "workspace": workspace,
+        "backup": result["path"],
+    }
+
 def backup_workspace(data_dir, force=True):
     """Create a full, ZIP-verified backup of the validated live workspace."""
     ptos = _load_ptos(data_dir)
