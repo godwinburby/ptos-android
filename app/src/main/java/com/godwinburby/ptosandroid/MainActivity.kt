@@ -262,7 +262,7 @@ class MainActivity : android.app.Activity() {
                                 runOnUiThread {
                                     val usernameInput = EditText(this@MainActivity).apply {
                                         hint = "PTOS username"
-                                        singleLine = true
+                                        setSingleLine(true)
                                         setText("godwin")
                                     }
                                     val passwordInput = EditText(this@MainActivity).apply {
