@@ -20,6 +20,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.text.InputType
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.Toast
 import com.chaquo.python.Python
 import com.chaquo.python.PyObject
@@ -385,6 +386,17 @@ class MainActivity : android.app.Activity() {
                 recoveryAttempts = 0
                 runOnUiThread {
                     val view = WebView(this).apply {
+                        // Android 15 enforces edge-to-edge for targetSdk 35. Keep the
+                        // PTOS page below the status bar instead of drawing beneath it.
+                        setOnApplyWindowInsetsListener { target, insets ->
+                            val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                insets.getInsets(WindowInsets.Type.statusBars()).top
+                            } else {
+                                insets.systemWindowInsetTop
+                            }
+                            target.setPadding(0, topInset, 0, 0)
+                            insets
+                        }
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         webViewClient = object : WebViewClient() {
