@@ -51,19 +51,24 @@ class MainActivity : android.app.Activity() {
             textSize = 26f
         })
         layout.addView(TextView(this).apply {
-            text = "Your existing PTOS data folder is expected at:\n/storage/emulated/0/ptos-data\n\nAndroid will import a copy into its private storage. The shared original will not be modified."
+            text = "Live workspace:\n/storage/emulated/0/ptos-data\n\nAndroid and Termux will use the same files. A verified change-detection backup runs before PTOS opens. Backups are stored separately in:\n/storage/emulated/0/ptos-backups\n\nDo not open PTOS in Termux while it is running here."
             textSize = 16f
             setPadding(0, 20, 0, 24)
         })
-        if (targetWorkspace.isDirectory && File(targetWorkspace, workspaceMarker).isFile) {
-            layout.addView(Button(this).apply {
-                text = "Open imported PTOS workspace"
-                setOnClickListener { startPythonServer(targetWorkspace.absolutePath) }
-            })
-        }
         layout.addView(Button(this).apply {
-            text = "Import / refresh from shared ptos-data"
-            setOnClickListener { importSharedWorkspace() }
+            text = "Open shared live PTOS workspace"
+            setOnClickListener {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                    Toast.makeText(this@MainActivity, "Grant shared-storage access first.", Toast.LENGTH_LONG).show()
+                    requestStorageAccess()
+                } else {
+                    startPythonServer(sourceWorkspace.absolutePath)
+                }
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = "Create backup now"
+            setOnClickListener { backupSharedWorkspaceNow() }
         })
         layout.addView(Button(this).apply {
             text = "Continue with isolated test workspace"
@@ -74,6 +79,38 @@ class MainActivity : android.app.Activity() {
             setOnClickListener { requestStorageAccess() }
         })
         setContentView(layout)
+    }
+
+    private fun backupSharedWorkspaceNow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            Toast.makeText(this, "Grant shared-storage access first, then create the backup.", Toast.LENGTH_LONG).show()
+            requestStorageAccess()
+            return
+        }
+        setContentView(TextView(this).apply {
+            text = "Preparing and verifying PTOS backup…"
+            textSize = 18f
+            setPadding(40, 80, 40, 40)
+        })
+        executor.execute {
+            try {
+                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                val module = Python.getInstance().getModule("ptos_android_server")
+                val result = module.callAttr("backup_workspace", sourceWorkspace.absolutePath, true)
+                val path = result.asMap()[Python.getInstance().getBuiltins().get("str").call("path")]?.toString()
+                runOnUiThread {
+                    Toast.makeText(
+                        this,
+                        "Backup created and ZIP-verified:\\n" + (path ?: result.toString()),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    showStartupScreen()
+                }
+            } catch (error: Throwable) {
+                val details = "PTOS backup failed\\n\\n" + error.toString() + "\\n\\n" + error.stackTraceToString()
+                runOnUiThread { showErrorScreen(details) }
+            }
+        }
     }
 
     private fun importSharedWorkspace() {
