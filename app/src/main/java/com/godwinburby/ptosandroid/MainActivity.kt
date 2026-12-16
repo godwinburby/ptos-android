@@ -81,7 +81,7 @@ class MainActivity : android.app.Activity() {
                 val testDataPath = if (hasSharedStorageAccess()) {
                     "/storage/emulated/0/PTOS-Android-Prototype"
                 } else {
-                    java.io.File(getExternalFilesDir(null), "PTOS-Android-Prototype").absolutePath
+                    java.io.File(getExternalFilesDir(null) ?: filesDir, "PTOS-Android-Prototype").absolutePath
                 }
                 val port = module.callAttr("start_server", testDataPath).toInt()
 
