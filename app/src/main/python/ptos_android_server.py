@@ -252,9 +252,7 @@ def _build_native_todo_reminders(todos, remind_before_minutes, now=None, notify_
         priority = getattr(todo, "priority", None)
         prefix = f"({priority}) " if priority else ""
         task_id = getattr(todo, "id", None)
-        identity = str(task_id or (
-            f"{getattr(todo, 'line_no', 0)}|{due.isoformat()}|{due_time}|{description}"
-        ))
+        identity = f"{task_id or getattr(todo, 'line_no', 0)}|{due.isoformat()}|{due_time}|{description}"
         stable_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
         reminders.append({
             "id": stable_id,
