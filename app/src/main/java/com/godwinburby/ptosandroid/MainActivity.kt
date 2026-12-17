@@ -124,6 +124,21 @@ class MainActivity : android.app.Activity() {
         }
     }
 
+    private inner class TodoReminderBridge(private val token: String) {
+        @JavascriptInterface
+        fun refreshAfterTodoMutation(suppliedToken: String) {
+            if (suppliedToken != token) return
+            val workspace = activeWorkspacePath.takeIf { it.isNotBlank() } ?: return
+            executor.execute {
+                try {
+                    ReminderSyncCoordinator.sync(this@MainActivity, workspace)
+                } catch (error: Throwable) {
+                    android.util.Log.e("PTOSReminderSync", "Immediate Todo reminder sync failed", error)
+                }
+            }
+        }
+    }
+
     private fun loadPreferenceBootstrap(view: WebView, port: Int) {
         val theme = appPrefs.getString(uiThemeMirrorKey, null)?.takeIf { it == "dark" || it == "light" }
         val scale = appPrefs.getString(uiScaleMirrorKey, null)?.takeIf { it == "1.15" || it == "1.3" || it == "1.5" }
@@ -135,6 +150,7 @@ class MainActivity : android.app.Activity() {
 
         view.addJavascriptInterface(UiPreferenceBridge(token), "PTOSNativePrefs")
         view.addJavascriptInterface(DownloadBridge(token), "PTOSNativeDownloads")
+        view.addJavascriptInterface(TodoReminderBridge(token), "PTOSNativeReminders")
         val bootstrap = """
             <!doctype html><html><head><meta charset="utf-8"><script>
             (function () {
@@ -619,8 +635,7 @@ class MainActivity : android.app.Activity() {
                 val port = module.callAttr("start_server", workspacePath).toInt()
                 // Schedule reminders using PTOS's own parser/config. Android owns delivery
                 // after this point, even when the Activity and Flask server are stopped.
-                val remindersJson = module.callAttr("get_native_reminders_json", workspacePath).toString()
-                ReminderScheduler.sync(this@MainActivity, remindersJson)
+                ReminderSyncCoordinator.sync(this@MainActivity, workspacePath)
                 ReminderWork.ensurePeriodic(this@MainActivity)
                 activePort = port
                 activeWorkspacePath = workspacePath
@@ -721,6 +736,60 @@ class MainActivity : android.app.Activity() {
                                     })();
                                 """.trimIndent()
                                 view.evaluateJavascript(hook, null)
+                                // Refresh native alarms immediately after a successful PTOS Todo mutation.
+                                // The API response has completed, so the file write/lock has already finished.
+                                val todoReminderHook = """
+                                    (function () {
+                                        if (window.__ptosTodoReminderHookInstalled) return;
+                                        window.__ptosTodoReminderHookInstalled = true;
+                                        var token = ${JSONObject.quote(token)};
+                                        var endpoints = {
+                                            "/todo/add": true,
+                                            "/todo/complete": true,
+                                            "/todo/undo": true,
+                                            "/todo/delete": true,
+                                            "/todo/edit": true,
+                                            "/todo/bulk-edit": true,
+                                            "/todo/delete-done": true,
+                                            "/todo/edit-done": true
+                                        };
+                                        function isTodoMutation(url, method) {
+                                            if (String(method || "GET").toUpperCase() !== "POST") return false;
+                                            try {
+                                                return !!endpoints[new URL(url, window.location.href).pathname];
+                                            } catch (e) {
+                                                return false;
+                                            }
+                                        }
+                                        function notifyNative() {
+                                            try {
+                                                window.PTOSNativeReminders.refreshAfterTodoMutation(token);
+                                            } catch (e) {}
+                                        }
+                                        function notifyIfSuccessful(response) {
+                                            if (!response || !response.ok) return;
+                                            response.clone().json().then(function (data) {
+                                                if (data && data.ok === true) notifyNative();
+                                            }).catch(function () {});
+                                        }
+
+                                        if (window.fetch) {
+                                            var originalFetch = window.fetch;
+                                            window.fetch = function (input, init) {
+                                                var method = (init && init.method) || (input && input.method) || "GET";
+                                                var url = typeof input === "string" ? input : (input && input.url);
+                                                var shouldSync = isTodoMutation(url, method);
+                                                var request = originalFetch.apply(this, arguments);
+                                                if (!shouldSync) return request;
+                                                return request.then(function (response) {
+                                                    notifyIfSuccessful(response);
+                                                    return response;
+                                                });
+                                            };
+                                        }
+                                    })();
+                                """.trimIndent()
+                                view.evaluateJavascript(todoReminderHook, null)
                                 val blobDownloadHook = """
                                     (function () {
                                         if (window.__ptosBlobDownloadHook) return;
