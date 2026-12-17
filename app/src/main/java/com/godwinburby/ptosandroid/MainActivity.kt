@@ -284,6 +284,13 @@ class MainActivity : android.app.Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (getSystemService(ALARM_SERVICE) as android.app.AlarmManager).canScheduleExactAlarms() &&
+            appPrefs.getBoolean("exact_alarm_prompted", false) &&
+            !appPrefs.getBoolean("exact_alarm_sync_done", false)) {
+            appPrefs.edit().putBoolean("exact_alarm_sync_done", true).apply()
+            ReminderWork.syncSoon(this)
+        }
         if (!serverStarted && !isFinishing) openSavedWorkspaceOrShowSetup()
     }
 
