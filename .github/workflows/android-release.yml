@@ -1,6 +1,8 @@
 name: Android versioned release
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -55,6 +57,21 @@ jobs:
         with:
           gradle-version: "8.13"
 
+      - name: Determine unique release version
+        id: version
+        env:
+          # Release run 1 produced v0.4.4 (versionCode 17).
+          BASE_VERSION_NAME: "0.4.4"
+          BASE_VERSION_CODE: "17"
+        run: |
+          IFS=. read -r MAJOR MINOR PATCH <<< "$BASE_VERSION_NAME"
+          PATCH=$((PATCH + GITHUB_RUN_NUMBER - 1))
+          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
+          VERSION_CODE=$((BASE_VERSION_CODE + GITHUB_RUN_NUMBER - 1))
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Preparing PTOS Android v$VERSION_NAME (versionCode $VERSION_CODE)"
+
       - name: Prepare persistent APK signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.PTOS_ANDROID_KEYSTORE_BASE64 }}
@@ -75,24 +92,27 @@ jobs:
           PTOS_KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
           PTOS_KEY_ALIAS: ${{ secrets.PTOS_ANDROID_KEY_ALIAS }}
           PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
-        run: gradle :app:assembleRelease
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: gradle :app:assembleRelease -PptosVersionName="$VERSION_NAME" -PptosVersionCode="$VERSION_CODE"
 
-      - name: Name APK and create checksum
+      - name: Name APKs and create checksums
         id: package
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
         run: |
-          VERSION_NAME=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
-          test -n "$VERSION_NAME" || { echo "Could not read app versionName"; exit 1; }
           APK_NAME="PTOS-Android-v${VERSION_NAME}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+          cp "$APK_NAME" PTOS-Android.apk
           sha256sum "$APK_NAME" > "${APK_NAME}.sha256"
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          sha256sum PTOS-Android.apk > PTOS-Android.apk.sha256
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Publish versioned beta release
+      - name: Publish latest family beta release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION_NAME: ${{ steps.package.outputs.version_name }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
           APK_NAME: ${{ steps.package.outputs.apk_name }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -109,24 +129,30 @@ jobs:
           Source commit: ${COMMIT_SHA}
           EOF
           gh release create "$TAG" "$APK_NAME" "${APK_NAME}.sha256" \
+            "PTOS-Android.apk" "PTOS-Android.apk.sha256" \
             --title "PTOS Android v${VERSION_NAME}" \
             --notes-file release-notes.md \
-            --prerelease
-          APK_URL="https://github.com/${GH_REPO}/releases/download/${TAG}/${APK_NAME}"
+            --latest
+          VERSIONED_URL="https://github.com/${GH_REPO}/releases/download/${TAG}/${APK_NAME}"
+          STABLE_URL="https://github.com/${GH_REPO}/releases/latest/download/PTOS-Android.apk"
           {
-            echo "## Versioned APK release"
+            echo "## Family beta APK published"
             echo
-            echo "[Download PTOS Android v${VERSION_NAME}]($APK_URL)"
+            echo "[Permanent family download link]($STABLE_URL)"
             echo
-            echo "SHA-256 checksum is attached to the release."
+            echo "[Versioned PTOS Android v${VERSION_NAME}]($VERSIONED_URL)"
+            echo
+            echo "The permanent link resolves to the newest non-prerelease release."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload release APK as a workflow artifact
+      - name: Upload release APKs as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ptos-android-release-v${{ steps.package.outputs.version_name }}
+          name: ptos-android-release-v${{ steps.version.outputs.version_name }}
           path: |
             ${{ steps.package.outputs.apk_name }}
             ${{ steps.package.outputs.apk_name }}.sha256
+            PTOS-Android.apk
+            PTOS-Android.apk.sha256
           if-no-files-found: error
           retention-days: 30
