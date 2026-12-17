@@ -88,6 +88,14 @@ jobs:
           PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
         run: gradle :app:assembleDebug
 
+      - name: Validate signed release APK
+        env:
+          PTOS_KEYSTORE_PATH: ${{ runner.temp }}/ptos-android-signing.jks
+          PTOS_KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
+          PTOS_KEY_ALIAS: ${{ secrets.PTOS_ANDROID_KEY_ALIAS }}
+          PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
+        run: gradle :app:assembleRelease
+
       - name: Publish direct APK download for main builds
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
