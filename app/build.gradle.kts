@@ -11,9 +11,33 @@ android {
         applicationId = "com.godwinburby.ptosandroid"
         minSdk = 24
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.4.1"
+        versionCode = 16
+        versionName = "0.4.3"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+    signingConfigs {
+        val stablePath = System.getenv("PTOS_KEYSTORE_PATH")
+        val stableStorePassword = System.getenv("PTOS_KEYSTORE_PASSWORD")
+        val stableAlias = System.getenv("PTOS_KEY_ALIAS")
+        val stableKeyPassword = System.getenv("PTOS_KEY_PASSWORD")
+        if (listOf(stablePath, stableStorePassword, stableAlias, stableKeyPassword).all { !it.isNullOrBlank() }) {
+            create("stable") {
+                storeFile = file(stablePath!!)
+                storePassword = stableStorePassword
+                keyAlias = stableAlias
+                keyPassword = stableKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            if (System.getenv("PTOS_KEYSTORE_PATH").isNullOrBlank().not() &&
+                System.getenv("PTOS_KEYSTORE_PASSWORD").isNullOrBlank().not() &&
+                System.getenv("PTOS_KEY_ALIAS").isNullOrBlank().not() &&
+                System.getenv("PTOS_KEY_PASSWORD").isNullOrBlank().not()) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
