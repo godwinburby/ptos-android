@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   debug-apk:
@@ -87,6 +87,28 @@ jobs:
           PTOS_KEY_ALIAS: ${{ secrets.PTOS_ANDROID_KEY_ALIAS }}
           PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
         run: gradle :app:assembleDebug
+
+      - name: Publish direct APK download for main builds
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          TAG="android-build-${RUN_NUMBER}"
+          gh release create "${TAG}" \
+            "app/build/outputs/apk/debug/app-debug.apk#PTOS-Android.apk" \
+            --title "PTOS Android build ${RUN_NUMBER}" \
+            --notes "Automated APK from successful main-branch build ${RUN_NUMBER}. This is a test build, not a versioned production release." \
+            --prerelease
+          APK_URL="https://github.com/${GH_REPO}/releases/download/${TAG}/PTOS-Android.apk"
+          {
+            echo "## Direct APK download"
+            echo
+            echo "[Download PTOS Android APK](${APK_URL})"
+            echo
+            echo "This is the standalone APK file; no ZIP extraction is required."
+          } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload Python test reports
         if: always()
