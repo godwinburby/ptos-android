@@ -5,7 +5,7 @@
     <application
         android:icon="@drawable/ptos_launcher"
         android:roundIcon="@drawable/ptos_launcher"
-        android:allowBackup="false"
+        android:allowBackup="true"
         android:label="PTOS Android Prototype"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
