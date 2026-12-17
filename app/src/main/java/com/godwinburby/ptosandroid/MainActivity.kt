@@ -232,7 +232,6 @@ class MainActivity : android.app.Activity() {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         openSavedWorkspaceOrShowSetup()
         ReminderWork.ensurePeriodic(this)
-        ReminderWork.syncSoon(this)
         requestTodoNotificationPermission()
     }
 
