@@ -6,6 +6,8 @@
         android:icon="@drawable/ptos_launcher"
         android:roundIcon="@drawable/ptos_launcher"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="PTOS Android Prototype"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
