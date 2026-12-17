@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebViewDatabase
+import android.webkit.JavascriptInterface
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -34,6 +35,8 @@ import java.util.concurrent.Executors
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
+import java.util.UUID
 
 class MainActivity : android.app.Activity() {
     private val executor = Executors.newSingleThreadExecutor()
@@ -77,6 +80,110 @@ class MainActivity : android.app.Activity() {
     private val targetWorkspace by lazy { File(filesDir, "ptos-workspace") }
 
     private val appPrefs by lazy { getSharedPreferences("ptos_android_settings", MODE_PRIVATE) }
+    private val uiThemeMirrorKey = "ui_theme_mirror"
+    private val uiScaleMirrorKey = "ui_scale_mirror"
+
+    private inner class UiPreferenceBridge(private val token: String) {
+        @JavascriptInterface
+        fun setPreference(key: String, value: String, suppliedToken: String) {
+            if (suppliedToken != token) return
+            when (key) {
+                "ptos-theme" -> if (value == "dark" || value == "light") {
+                    appPrefs.edit().putString(uiThemeMirrorKey, value).commit()
+                }
+                "ptos.uiScale" -> when (value) {
+                    "1.15", "1.3", "1.5" -> appPrefs.edit().putString(uiScaleMirrorKey, value).commit()
+                    "1" -> appPrefs.edit().remove(uiScaleMirrorKey).commit()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun removePreference(key: String, suppliedToken: String) {
+            if (suppliedToken != token) return
+            when (key) {
+                "ptos-theme" -> appPrefs.edit().remove(uiThemeMirrorKey).commit()
+                "ptos.uiScale" -> appPrefs.edit().remove(uiScaleMirrorKey).commit()
+            }
+        }
+    }
+
+    private fun loadPreferenceBootstrap(view: WebView, port: Int) {
+        val theme = appPrefs.getString(uiThemeMirrorKey, null)?.takeIf { it == "dark" || it == "light" }
+        val scale = appPrefs.getString(uiScaleMirrorKey, null)?.takeIf { it == "1.15" || it == "1.3" || it == "1.5" }
+        val token = UUID.randomUUID().toString()
+        val themeJson = theme?.let { JSONObject.quote(it) } ?: "null"
+        val scaleJson = scale?.let { JSONObject.quote(it) } ?: "null"
+        val targetUrl = "http://127.0.0.1:$port/"
+
+        view.addJavascriptInterface(UiPreferenceBridge(token), "PTOSNativePrefs")
+        val bootstrap = """
+            <!doctype html><html><head><meta charset="utf-8"><script>
+            (function () {
+                var token = ${JSONObject.quote(token)};
+                var nativeTheme = $themeJson;
+                var nativeScale = $scaleJson;
+                try {
+                    var storage = window.localStorage;
+                    var proto = Storage.prototype;
+                    var originalSet = proto.setItem;
+                    var originalRemove = proto.removeItem;
+                    proto.setItem = function (key, value) {
+                        originalSet.call(this, key, value);
+                        if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
+                            try { window.PTOSNativePrefs.setPreference(key, String(value), token); } catch (e) {}
+                        }
+                    };
+                    proto.removeItem = function (key) {
+                        originalRemove.call(this, key);
+                        if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
+                            try { window.PTOSNativePrefs.removePreference(key, token); } catch (e) {}
+                        }
+                    };
+                    if (storage.getItem("ptos-theme") === null && (nativeTheme === "dark" || nativeTheme === "light")) {
+                        storage.setItem("ptos-theme", nativeTheme);
+                    }
+                    if (storage.getItem("ptos.uiScale") === null &&
+                        (nativeScale === "1.15" || nativeScale === "1.3" || nativeScale === "1.5")) {
+                        storage.setItem("ptos.uiScale", nativeScale);
+                    }
+                } catch (e) {}
+                window.location.replace(${JSONObject.quote(targetUrl)});
+            })();
+            </script></head><body></body></html>
+        """.trimIndent()
+        view.loadDataWithBaseURL(targetUrl, bootstrap, "text/html", "UTF-8", null)
+    }
+
+    private fun captureUiPreferences() {
+        val view = webView ?: return
+        if (view.url?.startsWith("http://127.0.0.1:") != true) return
+        val script = """(function () {
+            try { return {theme: localStorage.getItem("ptos-theme"), scale: localStorage.getItem("ptos.uiScale")}; }
+            catch (e) { return null; }
+        })()"""
+        view.evaluateJavascript(script) { result ->
+            try {
+                if (result == null || result == "null") return@evaluateJavascript
+                val values = JSONObject(result)
+                val editor = appPrefs.edit()
+                var changed = false
+                val themeValue = values.opt("theme")
+                if (themeValue is String && (themeValue == "dark" || themeValue == "light")) {
+                    editor.putString(uiThemeMirrorKey, themeValue)
+                    changed = true
+                }
+                val scaleValue = values.opt("scale")
+                if (scaleValue is String && (scaleValue == "1.15" || scaleValue == "1.3" || scaleValue == "1.5")) {
+                    editor.putString(uiScaleMirrorKey, scaleValue)
+                    changed = true
+                }
+                // Keep the mirror if WebView storage vanished. Explicit resets
+                // are synchronously mirrored by the JavaScript bridge.
+                if (changed) editor.commit()
+            } catch (_: Exception) { }
+        }
+    }
     private val authRetryUsed = mutableSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -479,7 +586,7 @@ class MainActivity : android.app.Activity() {
                                 }
                             }
                         }
-                        loadUrl("http://127.0.0.1:$port/")
+                        loadPreferenceBootstrap(this, port)
                     }
                     webView = view
                     // Apply the status-bar inset to a native parent container.
@@ -579,7 +686,18 @@ class MainActivity : android.app.Activity() {
         }
     }
 
+    override fun onPause() {
+        captureUiPreferences()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        captureUiPreferences()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        captureUiPreferences()
         serverStarted = false
         monitorHandler.removeCallbacks(healthMonitor)
         webView?.destroy()
