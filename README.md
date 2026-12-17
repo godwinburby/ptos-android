@@ -56,7 +56,7 @@ This is a trusted-tester beta, not a Play Store-ready distribution. Google Play 
 - No production data migration is part of this milestone.
 - Do not copy live PTOS data into a test workspace.
 - The prototype currently requests Android all-files access to validate shared-storage behaviour. This is for sideloaded testing only; revisit before any Play Store distribution.
-- Background reminders, Android notifications, lifecycle recovery, SAF import/export and Syncthing are not yet integrated.
+- Native PTOS todo notifications are integrated for time-specific lead reminders and due-today/due-time alerts. Android schedules alarms from a read-only JSON adapter that uses PTOS’s own todo parser and configuration. WorkManager refreshes schedules periodically and after reboot; exact-alarm access and notification permission are user-controlled. Android may still delay alarms if exact-alarm access is declined or the device force-stops the app. Changes made outside PTOS Android are discovered on the next background reconciliation (normally within 15 minutes).
 - A successful APK build does not establish physical-device acceptance.
 
 ## Android device-local UI preferences
