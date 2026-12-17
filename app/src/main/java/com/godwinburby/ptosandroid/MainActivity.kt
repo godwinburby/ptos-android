@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.app.AlertDialog
+import android.app.DownloadManager
+import android.content.ContentValues
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
@@ -11,9 +13,15 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.provider.MediaStore
 import android.webkit.WebView
+import android.webkit.WebChromeClient
+import android.webkit.ValueCallback
+import android.webkit.CookieManager
+import android.webkit.URLUtil
 import android.webkit.WebViewClient
 import android.webkit.WebViewDatabase
+import android.webkit.JavascriptInterface
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -22,6 +30,7 @@ import android.widget.TextView
 import android.text.InputType
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import com.chaquo.python.Python
@@ -34,12 +43,18 @@ import java.util.concurrent.Executors
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONObject
+import java.util.UUID
+import android.util.Base64
 
 class MainActivity : android.app.Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val monitorHandler = Handler(Looper.getMainLooper())
     private val monitorInFlight = AtomicBoolean(false)
     private var webView: WebView? = null
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    @Volatile private var webAuthUsername: String? = null
+    @Volatile private var webAuthPassword: String? = null
     @Volatile private var serverStarted = false
     @Volatile private var activePort = 0
     private var activeWorkspacePath = ""
@@ -77,10 +92,142 @@ class MainActivity : android.app.Activity() {
     private val targetWorkspace by lazy { File(filesDir, "ptos-workspace") }
 
     private val appPrefs by lazy { getSharedPreferences("ptos_android_settings", MODE_PRIVATE) }
+    private val uiThemeMirrorKey = "ui_theme_mirror"
+    private val uiScaleMirrorKey = "ui_scale_mirror"
+    @Volatile private var uiBridgeToken: String? = null
+
+    private inner class UiPreferenceBridge(private val token: String) {
+        @JavascriptInterface
+        fun setPreference(key: String, value: String, suppliedToken: String) {
+            if (suppliedToken != token) return
+            when (key) {
+                "ptos-theme" -> when (value) {
+                    "dark", "light" -> appPrefs.edit().putString(uiThemeMirrorKey, value).commit()
+                    "auto" -> appPrefs.edit().remove(uiThemeMirrorKey).commit()
+                }
+                "ptos.uiScale" -> when (value) {
+                    "1.15", "1.3", "1.5" -> appPrefs.edit().putString(uiScaleMirrorKey, value).commit()
+                    "1" -> appPrefs.edit().remove(uiScaleMirrorKey).commit()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun removePreference(key: String, suppliedToken: String) {
+            if (suppliedToken != token) return
+            when (key) {
+                "ptos-theme" -> appPrefs.edit().remove(uiThemeMirrorKey).commit()
+                "ptos.uiScale" -> appPrefs.edit().remove(uiScaleMirrorKey).commit()
+            }
+        }
+    }
+
+    private fun loadPreferenceBootstrap(view: WebView, port: Int) {
+        val theme = appPrefs.getString(uiThemeMirrorKey, null)?.takeIf { it == "dark" || it == "light" }
+        val scale = appPrefs.getString(uiScaleMirrorKey, null)?.takeIf { it == "1.15" || it == "1.3" || it == "1.5" }
+        val token = UUID.randomUUID().toString()
+        uiBridgeToken = token
+        val themeJson = theme?.let { JSONObject.quote(it) } ?: "null"
+        val scaleJson = scale?.let { JSONObject.quote(it) } ?: "null"
+        val targetUrl = "http://127.0.0.1:$port/"
+
+        view.addJavascriptInterface(UiPreferenceBridge(token), "PTOSNativePrefs")
+        view.addJavascriptInterface(DownloadBridge(token), "PTOSNativeDownloads")
+        val bootstrap = """
+            <!doctype html><html><head><meta charset="utf-8"><script>
+            (function () {
+                var token = ${JSONObject.quote(token)};
+                var nativeTheme = $themeJson;
+                var nativeScale = $scaleJson;
+                try {
+                    var storage = window.localStorage;
+                    if (storage.getItem("ptos-theme") === null && (nativeTheme === "dark" || nativeTheme === "light")) {
+                        storage.setItem("ptos-theme", nativeTheme);
+                    }
+                    if (storage.getItem("ptos.uiScale") === null &&
+                        (nativeScale === "1.15" || nativeScale === "1.3" || nativeScale === "1.5")) {
+                        storage.setItem("ptos.uiScale", nativeScale);
+                    }
+                } catch (e) {}
+                window.location.replace(${JSONObject.quote(targetUrl)});
+            })();
+            </script></head><body></body></html>
+        """.trimIndent()
+        view.loadDataWithBaseURL(targetUrl, bootstrap, "text/html", "UTF-8", null)
+    }
+
+    private fun captureUiPreferences() {
+        val view = webView ?: return
+        if (view.url?.startsWith("http://127.0.0.1:") != true) return
+        val script = """(function () {
+            try { return {theme: localStorage.getItem("ptos-theme"), scale: localStorage.getItem("ptos.uiScale")}; }
+            catch (e) { return null; }
+        })()"""
+        view.evaluateJavascript(script) { result ->
+            try {
+                if (result == null || result == "null") return@evaluateJavascript
+                val values = JSONObject(result)
+                val editor = appPrefs.edit()
+                var changed = false
+                val themeValue = values.opt("theme")
+                if (themeValue is String && (themeValue == "dark" || themeValue == "light")) {
+                    editor.putString(uiThemeMirrorKey, themeValue)
+                    changed = true
+                } else if (themeValue == "auto") {
+                    editor.remove(uiThemeMirrorKey)
+                    changed = true
+                }
+                val scaleValue = values.opt("scale")
+                if (scaleValue is String && (scaleValue == "1.15" || scaleValue == "1.3" || scaleValue == "1.5")) {
+                    editor.putString(uiScaleMirrorKey, scaleValue)
+                    changed = true
+                } else if (scaleValue == "1") {
+                    editor.remove(uiScaleMirrorKey)
+                    changed = true
+                }
+                // Keep the mirror if WebView storage vanished. Explicit resets
+                // are synchronously mirrored by the JavaScript bridge.
+                if (changed) editor.commit()
+            } catch (_: Exception) { }
+        }
+    }
     private val authRetryUsed = mutableSetOf<String>()
+    private val fileChooserRequestCode = 4101
+
+    private inner class DownloadBridge(private val token: String) {
+        @JavascriptInterface
+        fun saveBlob(base64: String, filename: String, mimeType: String, suppliedToken: String) {
+            if (suppliedToken != token || base64.length > 100_000_000) return
+            try {
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                val safeName = filename.substringAfterLast('/').substringAfterLast('\\')
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_").take(120).ifBlank { "ptos-export" }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val destination = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Android could not create the export file.")
+                contentResolver.openOutputStream(destination)?.use { it.write(bytes) }
+                    ?: throw IllegalStateException("Android could not write the export file.")
+                val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                contentResolver.update(destination, ready, null, null)
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Saved $safeName to Downloads.", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Export failed: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         openSavedWorkspaceOrShowSetup()
     }
 
@@ -430,10 +577,12 @@ class MainActivity : android.app.Activity() {
                                 runOnUiThread {
                                     // Cache against stable loopback host because Flask uses an ephemeral port.
                                     val authHost = host.substringBefore(":")
-                                    val authKey = "$" + "authHost|$" + "realm"
+                                    val authKey = "$authHost|$realm"
                                     val authDb = WebViewDatabase.getInstance(this@MainActivity)
                                     val cached = authDb.getHttpAuthUsernamePassword(authHost, realm)
                                     if (cached != null && authRetryUsed.add(authKey)) {
+                                        webAuthUsername = cached[0]
+                                        webAuthPassword = cached[1]
                                         handler.proceed(cached[0], cached[1])
                                         return@runOnUiThread
                                     }
@@ -470,6 +619,8 @@ class MainActivity : android.app.Activity() {
                                                 Toast.makeText(this@MainActivity, "Enter both username and password.", Toast.LENGTH_SHORT).show()
                                             } else {
                                                 authDb.setHttpAuthUsernamePassword(authHost, realm, username, password)
+                                                webAuthUsername = username
+                                                webAuthPassword = password
                                                 handler.proceed(username, password)
                                                 dialog.dismiss()
                                             }
@@ -478,8 +629,121 @@ class MainActivity : android.app.Activity() {
                                     dialog.show()
                                 }
                             }
+
+                            override fun onPageFinished(view: WebView, url: String) {
+                                super.onPageFinished(view, url)
+                                val token = uiBridgeToken ?: return
+                                if (!url.startsWith("http://127.0.0.1:$port/")) return
+                                val hook = """
+                                    (function () {
+                                        if (window.__ptosPrefsBridgeInstalled) return;
+                                        window.__ptosPrefsBridgeInstalled = true;
+                                        var token = ${JSONObject.quote(token)};
+                                        var storage = window.localStorage;
+                                        var proto = Storage.prototype;
+                                        var originalSet = proto.setItem;
+                                        var originalRemove = proto.removeItem;
+                                        proto.setItem = function (key, value) {
+                                            originalSet.call(this, key, value);
+                                            if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
+                                                try { window.PTOSNativePrefs.setPreference(key, String(value), token); } catch (e) {}
+                                            }
+                                        };
+                                        proto.removeItem = function (key) {
+                                            originalRemove.call(this, key);
+                                            if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
+                                                try { window.PTOSNativePrefs.removePreference(key, token); } catch (e) {}
+                                            }
+                                        };
+                                    })();
+                                """.trimIndent()
+                                view.evaluateJavascript(hook, null)
+                                val blobDownloadHook = """
+                                    (function () {
+                                        if (window.__ptosBlobDownloadHook) return;
+                                        window.__ptosBlobDownloadHook = true;
+                                        var token = ${JSONObject.quote(token)};
+                                        document.addEventListener("click", function (event) {
+                                            var link = event.target && event.target.closest
+                                                ? event.target.closest("a[download]") : null;
+                                            if (!link || !link.href || !link.href.startsWith("blob:")) return;
+                                            event.preventDefault();
+                                            var name = link.getAttribute("download") || "ptos-export";
+                                            fetch(link.href).then(function (response) { return response.blob(); })
+                                                .then(function (blob) {
+                                                    var reader = new FileReader();
+                                                    reader.onloadend = function () {
+                                                        var payload = String(reader.result || "").split(",")[1] || "";
+                                                        window.PTOSNativeDownloads.saveBlob(
+                                                            payload, name, blob.type || "application/octet-stream", token
+                                                        );
+                                                    };
+                                                    reader.readAsDataURL(blob);
+                                                }).catch(function () {});
+                                        }, true);
+                                    })();
+                                """.trimIndent()
+                                view.evaluateJavascript(blobDownloadHook, null)
+                            }
                         }
-                        loadUrl("http://127.0.0.1:$port/")
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onJsAlert(view: WebView, url: String, message: String, result: android.webkit.JsResult): Boolean {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setMessage(message)
+                                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                                    .setOnCancelListener { result.cancel() }
+                                    .show()
+                                return true
+                            }
+
+                            override fun onJsConfirm(view: WebView, url: String, message: String, result: android.webkit.JsResult): Boolean {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setMessage(message)
+                                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
+                                    .setOnCancelListener { result.cancel() }
+                                    .show()
+                                return true
+                            }
+
+                            override fun onJsPrompt(
+                                view: WebView, url: String, message: String, defaultValue: String,
+                                result: android.webkit.JsPromptResult
+                            ): Boolean {
+                                val input = EditText(this@MainActivity).apply { setText(defaultValue) }
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setMessage(message)
+                                    .setView(input)
+                                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text.toString()) }
+                                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
+                                    .setOnCancelListener { result.cancel() }
+                                    .show()
+                                return true
+                            }
+
+                            override fun onShowFileChooser(
+                                webView: WebView,
+                                filePathCallback: ValueCallback<Array<Uri>>,
+                                fileChooserParams: WebChromeClient.FileChooserParams
+                            ): Boolean {
+                                fileChooserCallback?.onReceiveValue(null)
+                                fileChooserCallback = filePathCallback
+                                return try {
+                                    startActivityForResult(fileChooserParams.createIntent(), fileChooserRequestCode)
+                                    true
+                                } catch (_: Exception) {
+                                    fileChooserCallback?.onReceiveValue(null)
+                                    fileChooserCallback = null
+                                    false
+                                }
+                            }
+                        }
+
+                        setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
+                            enqueueDownload(downloadUrl, userAgent, contentDisposition, mimeType)
+                        }
+                        loadPreferenceBootstrap(this, port)
                     }
                     webView = view
                     // Apply the status-bar inset to a native parent container.
@@ -487,12 +751,10 @@ class MainActivity : android.app.Activity() {
                     // at the content root on Android 15+.
                     val contentRoot = FrameLayout(this).apply {
                         setOnApplyWindowInsetsListener { root, insets ->
-                            val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                                insets.getInsets(WindowInsets.Type.statusBars()).top
-                            } else {
-                                insets.systemWindowInsetTop
-                            }
-                            root.setPadding(0, topInset, 0, 0)
+                            val topInset = insets.getInsets(WindowInsets.Type.statusBars()).top
+                            val navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                            val keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+                            root.setPadding(0, topInset, 0, maxOf(navigationBottom, keyboardBottom))
                             insets
                         }
                         addView(
@@ -514,6 +776,73 @@ class MainActivity : android.app.Activity() {
                 runOnUiThread { showErrorScreen(details) }
             }
         }
+    }
+
+    private fun enqueueDownload(url: String, userAgent: String, contentDisposition: String?, mimeType: String?) {
+        try {
+            val uri = Uri.parse(url)
+            if (uri.scheme != "http" && uri.scheme != "https") {
+                Toast.makeText(this, "This download link is not supported.", Toast.LENGTH_LONG).show()
+                return
+            }
+            val filename = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            // PTOS credentials and session cookies belong only to this app's
+            // loopback Flask server. Never forward them to an external URL.
+            val isLocalPtosOrigin =
+                uri.host == "127.0.0.1" && uri.port == activePort && activePort > 0
+            val request = DownloadManager.Request(uri).apply {
+                setTitle(filename)
+                setDescription("Downloading from PTOS")
+                setMimeType(mimeType ?: "application/octet-stream")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
+                if (userAgent.isNotBlank()) addRequestHeader("User-Agent", userAgent)
+                if (isLocalPtosOrigin) {
+                    CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }?.let {
+                        addRequestHeader("Cookie", it)
+                    }
+                    val username = webAuthUsername
+                    val password = webAuthPassword
+                    if (!username.isNullOrBlank() && password != null) {
+                        val credentials = Base64.encodeToString(
+                            "$username:$password".toByteArray(Charsets.UTF_8), Base64.NO_WRAP
+                        )
+                        addRequestHeader("Authorization", "Basic $credentials")
+                    }
+                }
+            }
+            val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            manager.enqueue(request)
+            Toast.makeText(this, "Downloading $filename to Downloads.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, "Download could not start: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != fileChooserRequestCode) return
+        val callback = fileChooserCallback ?: return
+        fileChooserCallback = null
+        val results = if (resultCode == RESULT_OK && data != null) {
+            val clip = data.clipData
+            when {
+                clip != null -> Array(clip.itemCount) { index -> clip.getItemAt(index).uri }
+                data.data != null -> arrayOf(data.data!!)
+                else -> null
+            }
+        } else null
+        callback.onReceiveValue(results)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        val current = webView
+        if (current != null && current.canGoBack()) {
+            current.goBack()
+            return
+        }
+        super.onBackPressed()
     }
 
     private fun isServerHealthy(port: Int): Boolean {
@@ -579,9 +908,22 @@ class MainActivity : android.app.Activity() {
         }
     }
 
+    override fun onPause() {
+        captureUiPreferences()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        captureUiPreferences()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        captureUiPreferences()
         serverStarted = false
         monitorHandler.removeCallbacks(healthMonitor)
+        fileChooserCallback?.onReceiveValue(null)
+        fileChooserCallback = null
         webView?.destroy()
         try { pythonModule?.callAttr("stop_server") } catch (_: Exception) { }
         executor.shutdown()
