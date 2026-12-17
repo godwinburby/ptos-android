@@ -89,8 +89,9 @@ class MainActivity : android.app.Activity() {
         fun setPreference(key: String, value: String, suppliedToken: String) {
             if (suppliedToken != token) return
             when (key) {
-                "ptos-theme" -> if (value == "dark" || value == "light") {
-                    appPrefs.edit().putString(uiThemeMirrorKey, value).commit()
+                "ptos-theme" -> when (value) {
+                    "dark", "light" -> appPrefs.edit().putString(uiThemeMirrorKey, value).commit()
+                    "auto" -> appPrefs.edit().remove(uiThemeMirrorKey).commit()
                 }
                 "ptos.uiScale" -> when (value) {
                     "1.15", "1.3", "1.5" -> appPrefs.edit().putString(uiScaleMirrorKey, value).commit()
@@ -158,6 +159,9 @@ class MainActivity : android.app.Activity() {
                 val themeValue = values.opt("theme")
                 if (themeValue is String && (themeValue == "dark" || themeValue == "light")) {
                     editor.putString(uiThemeMirrorKey, themeValue)
+                    changed = true
+                } else if (themeValue == "auto") {
+                    editor.remove(uiThemeMirrorKey)
                     changed = true
                 }
                 val scaleValue = values.opt("scale")
