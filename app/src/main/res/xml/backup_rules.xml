@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Back up only non-secret app settings. WebView credentials, caches,
+         workspace copies and other app-private files are excluded. -->
+    <include domain="sharedpref" path="ptos_android_settings.xml" />
+</full-backup-content>
