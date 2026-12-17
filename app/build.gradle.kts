@@ -11,8 +11,8 @@ android {
         applicationId = "com.godwinburby.ptosandroid"
         minSdk = 30
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.4.4"
+        versionCode = providers.gradleProperty("ptosVersionCode").orElse("17").get().toInt()
+        versionName = providers.gradleProperty("ptosVersionName").orElse("0.4.4").get()
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     signingConfigs {
