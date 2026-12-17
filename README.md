@@ -48,3 +48,39 @@ Acceptance requires the actual PTOS home screen to load on a physical Android de
 - The prototype currently requests Android all-files access to validate shared-storage behaviour. This is for sideloaded testing only; revisit before any Play Store distribution.
 - Background reminders, Android notifications, lifecycle recovery, SAF import/export and Syncthing are not yet integrated.
 - A successful APK build does not establish physical-device acceptance.
+
+## Android device-local UI preferences
+
+The Android wrapper preserves only the PTOS theme and display-size choices across
+WebView storage loss:
+
+- Theme: `ptos-theme` (`dark` or `light`; Auto is represented by no key).
+- Display size: `ptos.uiScale` (`1.15`, `1.3`, or `1.5`; 100% is represented
+  by no native mirror).
+
+The native mirror is stored in the existing `ptos_android_settings`
+SharedPreferences file, under private keys `ui_theme_mirror` and
+`ui_scale_mirror`. Changes made through PTOS Settings are mirrored immediately
+through a small, validated JavaScript bridge. Lifecycle read-back on pause/stop
+provides an additional capture path. The bridge does not persist transient
+sidebar, todo, routine, widget, or Pomodoro state.
+
+Before the PTOS page loads, the WebView opens a blank same-origin bootstrap
+document at `http://127.0.0.1:8765/`. It seeds a mirrored value only when that
+localStorage key is absent, then navigates to PTOS. This puts restoration ahead
+of the existing pre-paint theme and scale scripts. Existing non-empty WebView
+values always win over an older native mirror.
+
+Android Auto Backup is enabled. No `fullBackupContent` or
+`dataExtractionRules` exclusions are configured, so Android's default backup
+selection applies to eligible app-private data, including SharedPreferences
+and WebView storage. Backup is a secondary recovery path, not a guarantee:
+restoration depends on Android backup being enabled and available, the same
+signing identity, and a supported Google/device-transfer backup flow. A
+sideloaded reinstall with backup disabled or unavailable cannot recover app
+private data from backup. The native mirror itself is also removed by uninstall
+or `pm clear`; it does not independently survive either operation.
+
+The live PTOS workspace remains outside this preference mechanism. No theme or
+display-size setting is written to `config.toml`, and the canonical PTOS
+repository and normal desktop-browser behaviour are unchanged.
