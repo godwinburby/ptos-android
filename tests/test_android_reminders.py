@@ -80,3 +80,53 @@ def test_respects_routine_setting_and_disabled_reminders():
         [routine], 15, now=now, notify_routines=True
     ))[0]["body"] == "Daily review (due 11:00)"
     assert json.loads(adapter._build_native_todo_reminders([routine], 0, now=now)) == []
+
+
+def test_due_notifications_include_date_only_tasks_due_today():
+    adapter = load_adapter()
+    now = dt.datetime(2026, 12, 17, 10, 0)
+    task = todo("Pay electricity bill", dt.date(2026, 12, 17), None)
+
+    import json
+    reminders = json.loads(adapter._build_native_todo_reminders(
+        [task], 0, now=now, notify_due=True
+    ))
+
+    assert len(reminders) == 1
+    assert reminders[0]["title"] == "PTOS task due"
+    assert reminders[0]["body"] == "Pay electricity bill (due today)"
+    assert reminders[0]["fire_at_ms"] == int(now.timestamp() * 1000)
+
+
+def test_timed_task_gets_separate_lead_and_due_notifications():
+    adapter = load_adapter()
+    now = dt.datetime(2026, 12, 17, 10, 0)
+    task = todo("Appointment", dt.date(2026, 12, 17), "10:30")
+
+    import json
+    reminders = json.loads(adapter._build_native_todo_reminders(
+        [task], 15, now=now, notify_due=True
+    ))
+
+    assert len(reminders) == 2
+    assert {item["title"] for item in reminders} == {"PTOS task due soon", "PTOS task due"}
+    assert reminders[0]["id"] != reminders[1]["id"]
+
+
+def test_due_notification_respects_future_threshold():
+    adapter = load_adapter()
+    now = dt.datetime(2026, 12, 17, 10, 0)
+    task = todo(
+        "Review document", dt.date(2026, 12, 17), None,
+        threshold=dt.date(2026, 12, 17), threshold_time="11:00",
+    )
+
+    import json
+    reminders = json.loads(adapter._build_native_todo_reminders(
+        [task], 0, now=now, notify_due=True
+    ))
+
+    assert len(reminders) == 1
+    assert reminders[0]["fire_at_ms"] == int(
+        dt.datetime(2026, 12, 17, 11, 0).timestamp() * 1000
+    )
