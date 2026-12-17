@@ -786,6 +786,10 @@ class MainActivity : android.app.Activity() {
                 return
             }
             val filename = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            // PTOS credentials and session cookies belong only to this app's
+            // loopback Flask server. Never forward them to an external URL.
+            val isLocalPtosOrigin =
+                uri.host == "127.0.0.1" && uri.port == activePort && activePort > 0
             val request = DownloadManager.Request(uri).apply {
                 setTitle(filename)
                 setDescription("Downloading from PTOS")
@@ -793,16 +797,18 @@ class MainActivity : android.app.Activity() {
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
                 if (userAgent.isNotBlank()) addRequestHeader("User-Agent", userAgent)
-                CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }?.let {
-                    addRequestHeader("Cookie", it)
-                }
-                val username = webAuthUsername
-                val password = webAuthPassword
-                if (!username.isNullOrBlank() && password != null) {
-                    val credentials = Base64.encodeToString(
-                        "$username:$password".toByteArray(Charsets.UTF_8), Base64.NO_WRAP
-                    )
-                    addRequestHeader("Authorization", "Basic $credentials")
+                if (isLocalPtosOrigin) {
+                    CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }?.let {
+                        addRequestHeader("Cookie", it)
+                    }
+                    val username = webAuthUsername
+                    val password = webAuthPassword
+                    if (!username.isNullOrBlank() && password != null) {
+                        val credentials = Base64.encodeToString(
+                            "$username:$password".toByteArray(Charsets.UTF_8), Base64.NO_WRAP
+                        )
+                        addRequestHeader("Authorization", "Basic $credentials")
+                    }
                 }
             }
             val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
