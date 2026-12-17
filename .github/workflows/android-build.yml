@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   debug-apk:
@@ -38,7 +38,32 @@ jobs:
       - name: Build debug APK
         run: gradle :app:assembleDebug
 
-      - name: Upload debug APK
+      # GitHub Actions artifacts are always downloaded as ZIP archives.
+      # Publish a separate APK asset for main-branch builds so phone
+      # installation does not require extracting an archive.
+      - name: Publish direct APK download for main builds
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          TAG="android-build-${RUN_NUMBER}"
+          gh release create "${TAG}" \
+            "app/build/outputs/apk/debug/app-debug.apk#PTOS-Android.apk" \
+            --title "PTOS Android build ${RUN_NUMBER}" \
+            --notes "Automated APK from successful main-branch build ${RUN_NUMBER}. This is a test build, not a versioned production release." \
+            --prerelease
+          APK_URL="https://github.com/${GH_REPO}/releases/download/${TAG}/PTOS-Android.apk"
+          {
+            echo "## Direct APK download"
+            echo
+            echo "[Download PTOS Android APK](${APK_URL})"
+            echo
+            echo "This is the standalone APK file; no ZIP extraction is required."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ptos-android-debug
