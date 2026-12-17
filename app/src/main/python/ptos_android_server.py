@@ -208,6 +208,137 @@ def start_server(data_dir):
     return _server.server_port
 
 
+
+def _build_native_todo_reminders(
+    todos, remind_before_minutes, now=None, notify_routines=False, notify_due=False
+):
+    """Build Android alarms from PTOS todo objects without modifying todo files.
+
+    Time-specific lead reminders use remind_before_minutes. Due notifications
+    follow PTOS's notify_interval behaviour: date-only tasks surface when due
+    today; timed tasks surface at their due time. Thresholds and routine
+    notification preferences are respected.
+    """
+    import datetime as dt
+    import hashlib
+    import json
+
+    now = now or dt.datetime.now()
+    try:
+        lead = max(0, min(120, int(remind_before_minutes)))
+    except (TypeError, ValueError):
+        lead = 0
+
+    reminders = []
+    horizon = now + dt.timedelta(days=30)
+
+    def append_reminder(todo, due, due_time, fire_at, kind, title, due_label):
+        description = str(getattr(todo, "description", "") or "PTOS task").strip()
+        priority = getattr(todo, "priority", None)
+        prefix = f"({priority}) " if priority else ""
+        task_id = getattr(todo, "id", None)
+        identity = (
+            f"{kind}|{task_id or getattr(todo, 'line_no', 0)}|"
+            f"{due.isoformat()}|{due_time or ''}|{description}"
+        )
+        stable_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+        reminders.append({
+            "id": stable_id,
+            "fire_at_ms": int(fire_at.timestamp() * 1000),
+            "title": title,
+            "body": f"{prefix}{description} ({due_label})",
+        })
+
+    for todo in todos:
+        if getattr(todo, "done", False):
+            continue
+        projects = getattr(todo, "projects", []) or []
+        if "+routine" in projects and not notify_routines:
+            continue
+
+        due = getattr(todo, "due", None)
+        due_time = getattr(todo, "due_time", None)
+        if due is None:
+            continue
+
+        threshold = getattr(todo, "threshold", None)
+        threshold_time = getattr(todo, "threshold_time", None)
+        threshold_at = None
+        if threshold is not None:
+            try:
+                threshold_at = dt.datetime.combine(
+                    threshold,
+                    dt.time.fromisoformat(str(threshold_time)) if threshold_time else dt.time.min,
+                )
+            except (TypeError, ValueError):
+                continue
+
+        due_at = None
+        if due_time:
+            try:
+                due_at = dt.datetime.combine(due, dt.time.fromisoformat(str(due_time)))
+            except (TypeError, ValueError):
+                continue
+
+        # The configured "due soon" reminder is independent of the due notification.
+        if lead > 0 and due_at is not None and now < due_at <= horizon:
+            fire_at = max(now, due_at - dt.timedelta(minutes=lead))
+            append_reminder(
+                todo, due, due_time, fire_at, "lead",
+                "PTOS task due soon", f"due {due_time}",
+            )
+
+        if not notify_due:
+            continue
+        if due < now.date() or due > (now + dt.timedelta(days=30)).date():
+            continue
+
+        if due_at is None:
+            if due != now.date():
+                continue
+            due_fire_at = max(now, threshold_at) if threshold_at else now
+            if due_fire_at.date() != now.date():
+                continue
+            due_label = "due today"
+        else:
+            due_fire_at = max(now, due_at)
+            if threshold_at:
+                due_fire_at = max(due_fire_at, threshold_at)
+            if due_fire_at > horizon:
+                continue
+            due_label = f"due {due_time}" if due_at > now else "due now"
+
+        append_reminder(
+            todo, due, due_time, due_fire_at, "due",
+            "PTOS task due", due_label,
+        )
+
+    reminders.sort(key=lambda item: item["fire_at_ms"])
+    return json.dumps(reminders)
+
+
+def get_native_reminders_json(data_dir):
+    """Return the next 30 days of PTOS reminders as JSON.
+
+    This read-only adapter is called by Android's WorkManager worker. It uses
+    PTOS's own loader, config and task model; it does not alter todo files.
+    """
+    ptos = _load_ptos(data_dir)
+    import ptos_todo
+    import ptos_service as svc
+
+    todo_config = svc.get_config().get("todo", {})
+    reminders_before = todo_config.get("remind_before_minutes", 0)
+    notify_routines = todo_config.get("notify_routines", False)
+    notify_due = bool(todo_config.get("notify_interval", 5) > 0 or todo_config.get("notify_once_on_startup"))
+    todos, _ = ptos_todo.load_todos(ptos.TODO_PATH)
+    return _build_native_todo_reminders(
+        todos,
+        reminders_before,
+        notify_routines=notify_routines,
+        notify_due=notify_due,
+    )
+
 def stop_server():
     global _server, _server_thread
     server, thread = _server, _server_thread

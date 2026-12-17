@@ -82,4 +82,5 @@ tasks.matching { it.name.endsWith("PythonSources") }.configureEach {
 
 dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
 }

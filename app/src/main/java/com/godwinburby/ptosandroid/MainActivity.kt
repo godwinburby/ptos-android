@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.app.AlertDialog
+import android.Manifest
+import android.content.pm.PackageManager
 import android.app.DownloadManager
 import android.content.ContentValues
 import android.net.Uri
@@ -122,6 +124,21 @@ class MainActivity : android.app.Activity() {
         }
     }
 
+    private inner class TodoReminderBridge(private val token: String) {
+        @JavascriptInterface
+        fun refreshAfterTodoMutation(suppliedToken: String) {
+            if (suppliedToken != token) return
+            val workspace = activeWorkspacePath.takeIf { it.isNotBlank() } ?: return
+            executor.execute {
+                try {
+                    ReminderSyncCoordinator.sync(this@MainActivity, workspace)
+                } catch (error: Throwable) {
+                    android.util.Log.e("PTOSReminderSync", "Immediate Todo reminder sync failed", error)
+                }
+            }
+        }
+    }
+
     private fun loadPreferenceBootstrap(view: WebView, port: Int) {
         val theme = appPrefs.getString(uiThemeMirrorKey, null)?.takeIf { it == "dark" || it == "light" }
         val scale = appPrefs.getString(uiScaleMirrorKey, null)?.takeIf { it == "1.15" || it == "1.3" || it == "1.5" }
@@ -133,6 +150,7 @@ class MainActivity : android.app.Activity() {
 
         view.addJavascriptInterface(UiPreferenceBridge(token), "PTOSNativePrefs")
         view.addJavascriptInterface(DownloadBridge(token), "PTOSNativeDownloads")
+        view.addJavascriptInterface(TodoReminderBridge(token), "PTOSNativeReminders")
         val bootstrap = """
             <!doctype html><html><head><meta charset="utf-8"><script>
             (function () {
@@ -229,10 +247,66 @@ class MainActivity : android.app.Activity() {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         openSavedWorkspaceOrShowSetup()
+        ReminderWork.ensurePeriodic(this)
+        requestTodoNotificationPermission()
+        if (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            requestExactAlarmAccessIfNeeded()
+        }
+    }
+
+    private fun requestTodoNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 5201)
+        }
+    }
+
+
+    private fun requestExactAlarmAccessIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val alarmManager = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
+        if (alarmManager.canScheduleExactAlarms()) return
+        if (appPrefs.getBoolean("exact_alarm_prompted", false)) return
+        appPrefs.edit().putBoolean("exact_alarm_prompted", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Enable on-time PTOS reminders")
+            .setMessage(
+                "Allow PTOS to schedule exact alarms so task reminders can appear close to their configured time. " +
+                "If you skip this, Android may delay reminders, especially during battery saving."
+            )
+            .setPositiveButton("Open settings") { _, _ ->
+                try {
+                    startActivity(Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:$packageName")
+                    ))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Enable Alarms & reminders for PTOS in Android special app access settings.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 5201 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            requestExactAlarmAccessIfNeeded()
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (getSystemService(ALARM_SERVICE) as android.app.AlarmManager).canScheduleExactAlarms() &&
+            appPrefs.getBoolean("exact_alarm_prompted", false) &&
+            !appPrefs.getBoolean("exact_alarm_sync_done", false)) {
+            appPrefs.edit().putBoolean("exact_alarm_sync_done", true).apply()
+            ReminderWork.syncSoon(this)
+        }
         if (!serverStarted && !isFinishing) openSavedWorkspaceOrShowSetup()
     }
 
@@ -559,6 +633,10 @@ class MainActivity : android.app.Activity() {
                 val module = Python.getInstance().getModule("ptos_android_server")
                 pythonModule = module
                 val port = module.callAttr("start_server", workspacePath).toInt()
+                // Schedule reminders using PTOS's own parser/config. Android owns delivery
+                // after this point, even when the Activity and Flask server are stopped.
+                ReminderSyncCoordinator.sync(this@MainActivity, workspacePath)
+                ReminderWork.ensurePeriodic(this@MainActivity)
                 activePort = port
                 activeWorkspacePath = workspacePath
                 consecutiveHealthFailures = 0
@@ -658,6 +736,60 @@ class MainActivity : android.app.Activity() {
                                     })();
                                 """.trimIndent()
                                 view.evaluateJavascript(hook, null)
+                                // Refresh native alarms immediately after a successful PTOS Todo mutation.
+                                // The API response has completed, so the file write/lock has already finished.
+                                val todoReminderHook = """
+                                    (function () {
+                                        if (window.__ptosTodoReminderHookInstalled) return;
+                                        window.__ptosTodoReminderHookInstalled = true;
+                                        var token = ${JSONObject.quote(token)};
+                                        var endpoints = {
+                                            "/todo/add": true,
+                                            "/todo/complete": true,
+                                            "/todo/undo": true,
+                                            "/todo/delete": true,
+                                            "/todo/edit": true,
+                                            "/todo/bulk-edit": true,
+                                            "/todo/delete-done": true,
+                                            "/todo/edit-done": true
+                                        };
+                                        function isTodoMutation(url, method) {
+                                            if (String(method || "GET").toUpperCase() !== "POST") return false;
+                                            try {
+                                                return !!endpoints[new URL(url, window.location.href).pathname];
+                                            } catch (e) {
+                                                return false;
+                                            }
+                                        }
+                                        function notifyNative() {
+                                            try {
+                                                window.PTOSNativeReminders.refreshAfterTodoMutation(token);
+                                            } catch (e) {}
+                                        }
+                                        function notifyIfSuccessful(response) {
+                                            if (!response || !response.ok) return;
+                                            response.clone().json().then(function (data) {
+                                                if (data && data.ok === true) notifyNative();
+                                            }).catch(function () {});
+                                        }
+
+                                        if (window.fetch) {
+                                            var originalFetch = window.fetch;
+                                            window.fetch = function (input, init) {
+                                                var method = (init && init.method) || (input && input.method) || "GET";
+                                                var url = typeof input === "string" ? input : (input && input.url);
+                                                var shouldSync = isTodoMutation(url, method);
+                                                var request = originalFetch.apply(this, arguments);
+                                                if (!shouldSync) return request;
+                                                return request.then(function (response) {
+                                                    notifyIfSuccessful(response);
+                                                    return response;
+                                                });
+                                            };
+                                        }
+                                    })();
+                                """.trimIndent()
+                                view.evaluateJavascript(todoReminderHook, null)
                                 val blobDownloadHook = """
                                     (function () {
                                         if (window.__ptosBlobDownloadHook) return;
