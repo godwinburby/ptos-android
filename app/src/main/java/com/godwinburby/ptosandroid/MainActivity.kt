@@ -82,6 +82,7 @@ class MainActivity : android.app.Activity() {
     private val appPrefs by lazy { getSharedPreferences("ptos_android_settings", MODE_PRIVATE) }
     private val uiThemeMirrorKey = "ui_theme_mirror"
     private val uiScaleMirrorKey = "ui_scale_mirror"
+    @Volatile private var uiBridgeToken: String? = null
 
     private inner class UiPreferenceBridge(private val token: String) {
         @JavascriptInterface
@@ -112,6 +113,7 @@ class MainActivity : android.app.Activity() {
         val theme = appPrefs.getString(uiThemeMirrorKey, null)?.takeIf { it == "dark" || it == "light" }
         val scale = appPrefs.getString(uiScaleMirrorKey, null)?.takeIf { it == "1.15" || it == "1.3" || it == "1.5" }
         val token = UUID.randomUUID().toString()
+        uiBridgeToken = token
         val themeJson = theme?.let { JSONObject.quote(it) } ?: "null"
         val scaleJson = scale?.let { JSONObject.quote(it) } ?: "null"
         val targetUrl = "http://127.0.0.1:$port/"
@@ -125,21 +127,6 @@ class MainActivity : android.app.Activity() {
                 var nativeScale = $scaleJson;
                 try {
                     var storage = window.localStorage;
-                    var proto = Storage.prototype;
-                    var originalSet = proto.setItem;
-                    var originalRemove = proto.removeItem;
-                    proto.setItem = function (key, value) {
-                        originalSet.call(this, key, value);
-                        if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
-                            try { window.PTOSNativePrefs.setPreference(key, String(value), token); } catch (e) {}
-                        }
-                    };
-                    proto.removeItem = function (key) {
-                        originalRemove.call(this, key);
-                        if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
-                            try { window.PTOSNativePrefs.removePreference(key, token); } catch (e) {}
-                        }
-                    };
                     if (storage.getItem("ptos-theme") === null && (nativeTheme === "dark" || nativeTheme === "light")) {
                         storage.setItem("ptos-theme", nativeTheme);
                     }
@@ -587,6 +574,36 @@ class MainActivity : android.app.Activity() {
                                     }
                                     dialog.show()
                                 }
+                            }
+
+                            override fun onPageFinished(view: WebView, url: String) {
+                                super.onPageFinished(view, url)
+                                val token = uiBridgeToken ?: return
+                                if (!url.startsWith("http://127.0.0.1:$port/")) return
+                                val hook = """
+                                    (function () {
+                                        if (window.__ptosPrefsBridgeInstalled) return;
+                                        window.__ptosPrefsBridgeInstalled = true;
+                                        var token = ${JSONObject.quote(token)};
+                                        var storage = window.localStorage;
+                                        var proto = Storage.prototype;
+                                        var originalSet = proto.setItem;
+                                        var originalRemove = proto.removeItem;
+                                        proto.setItem = function (key, value) {
+                                            originalSet.call(this, key, value);
+                                            if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
+                                                try { window.PTOSNativePrefs.setPreference(key, String(value), token); } catch (e) {}
+                                            }
+                                        };
+                                        proto.removeItem = function (key) {
+                                            originalRemove.call(this, key);
+                                            if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
+                                                try { window.PTOSNativePrefs.removePreference(key, token); } catch (e) {}
+                                            }
+                                        };
+                                    })();
+                                """.trimIndent()
+                                view.evaluateJavascript(hook, null)
                             }
                         }
                         loadPreferenceBootstrap(this, port)
