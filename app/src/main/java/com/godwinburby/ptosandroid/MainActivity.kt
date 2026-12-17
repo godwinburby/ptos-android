@@ -177,6 +177,9 @@ class MainActivity : android.app.Activity() {
                 if (scaleValue is String && (scaleValue == "1.15" || scaleValue == "1.3" || scaleValue == "1.5")) {
                     editor.putString(uiScaleMirrorKey, scaleValue)
                     changed = true
+                } else if (scaleValue == "1") {
+                    editor.remove(uiScaleMirrorKey)
+                    changed = true
                 }
                 // Keep the mirror if WebView storage vanished. Explicit resets
                 // are synchronously mirrored by the JavaScript bridge.
