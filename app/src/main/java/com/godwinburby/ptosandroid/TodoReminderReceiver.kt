@@ -33,6 +33,7 @@ class TodoReminderReceiver : BroadcastReceiver() {
             .build()
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.notify(id.hashCode() and 0x7fffffff, notification)
+        ReminderScheduler.markFired(context, id)
     }
 
     companion object {
