@@ -793,6 +793,14 @@ class MainActivity : android.app.Activity() {
                                         window.__ptosPrefsBridgeInstalled = true;
                                         var token = ${JSONObject.quote(token)};
                                         var storage = window.localStorage;
+                                        try {
+                                            var currentTheme = storage.getItem("ptos-theme");
+                                            if (currentTheme === "dark" || currentTheme === "light" || currentTheme === "auto") {
+                                                window.PTOSNativePrefs.setPreference("ptos-theme", currentTheme, token);
+                                            } else {
+                                                window.PTOSNativePrefs.removePreference("ptos-theme", token);
+                                            }
+                                        } catch (e) {}
                                         var proto = Storage.prototype;
                                         var originalSet = proto.setItem;
                                         var originalRemove = proto.removeItem;
@@ -957,7 +965,6 @@ class MainActivity : android.app.Activity() {
                     // The WebView itself may consume window insets, so handle them
                     // at the content root on Android 15+.
                     val contentRoot = FrameLayout(this).apply {
-                        setBackgroundColor(if (isSystemInDarkTheme()) Color.rgb(16, 18, 24) else Color.WHITE)
                         setOnApplyWindowInsetsListener { root, insets ->
                             val topInset = insets.getInsets(WindowInsets.Type.statusBars()).top
                             val navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
