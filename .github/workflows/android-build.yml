@@ -25,10 +25,25 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Python for Chaquopy
+      - name: Set up Python for tests and Chaquopy
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: vendor/ptos/requirements-dev.txt
+
+      - name: Install pinned PTOS development dependencies
+        run: python -m pip install -r vendor/ptos/requirements-dev.txt
+
+      - name: Prepare test report directory
+        run: mkdir -p test-results
+
+      - name: Run regression tests for pinned PTOS source
+        working-directory: vendor/ptos
+        run: python -m pytest tests -q --junitxml=../../test-results/ptos-core.xml
+
+      - name: Run Android adapter safety tests
+        run: python -m pytest tests/test_android_server.py -q --junitxml=test-results/android-adapter.xml
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -37,6 +52,15 @@ jobs:
 
       - name: Build debug APK
         run: gradle :app:assembleDebug
+
+      - name: Upload Python test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ptos-android-test-reports
+          path: test-results/*.xml
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
