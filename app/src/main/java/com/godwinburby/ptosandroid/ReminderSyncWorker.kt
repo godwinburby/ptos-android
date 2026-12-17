@@ -7,6 +7,21 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import java.io.File
 
+/**
+ * Serialises all Python reads and Android alarm updates across the foreground
+ * Activity and WorkManager. This prevents overlapping schedule snapshots.
+ */
+object ReminderSyncCoordinator {
+    @Synchronized
+    fun sync(context: Context, workspace: String) {
+        val appContext = context.applicationContext
+        if (!Python.isStarted()) Python.start(AndroidPlatform(appContext))
+        val module = Python.getInstance().getModule("ptos_android_server")
+        val remindersJson = module.callAttr("get_native_reminders_json", workspace).toString()
+        ReminderScheduler.sync(appContext, remindersJson)
+    }
+}
+
 class ReminderSyncWorker(
     appContext: Context,
     params: WorkerParameters
@@ -23,10 +38,7 @@ class ReminderSyncWorker(
             return Result.success()
         }
         return try {
-            if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
-            val module = Python.getInstance().getModule("ptos_android_server")
-            val json = module.callAttr("get_native_reminders_json", workspace).toString()
-            ReminderScheduler.sync(applicationContext, json)
+            ReminderSyncCoordinator.sync(applicationContext, workspace)
             Result.success()
         } catch (_: Throwable) {
             Result.retry()
