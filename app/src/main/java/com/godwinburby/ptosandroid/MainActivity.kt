@@ -371,22 +371,43 @@ class MainActivity : android.app.Activity() {
         setContentView(layout)
     }
 
+    private var setupDialog: AlertDialog? = null
+
     private fun showFirstRunSetupChoices() {
-        AlertDialog.Builder(this)
-            .setTitle("Set up PTOS")
-            .setMessage(
-                "This creates /storage/emulated/0/ptos-data and the separate " +
+        // Use a custom dialog view rather than combining setMessage() and
+        // setItems(). AlertDialog displays the message in place of the item
+        // list on some Android versions/OEM builds (observed on Samsung).
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 8, 48, 8)
+        }
+        content.addView(TextView(this).apply {
+            text = "This creates /storage/emulated/0/ptos-data and the separate " +
                 "/storage/emulated/0/ptos-backups folder. Setup is allowed only when " +
                 "ptos-data does not exist or is completely empty. Existing data is never overwritten."
-            )
-            .setItems(arrayOf(
-                "Start with demo data (recommended)",
-                "Start with an empty workspace"
-            )) { _, which ->
-                createNewWorkspace(withDemoData = (which == 0))
+            textSize = 16f
+            setPadding(0, 8, 0, 24)
+        })
+        content.addView(Button(this).apply {
+            text = "Start with demo data (recommended)"
+            setOnClickListener {
+                setupDialog?.dismiss()
+                createNewWorkspace(withDemoData = true)
             }
+        })
+        content.addView(Button(this).apply {
+            text = "Start with an empty workspace"
+            setOnClickListener {
+                setupDialog?.dismiss()
+                createNewWorkspace(withDemoData = false)
+            }
+        })
+        setupDialog = AlertDialog.Builder(this)
+            .setTitle("Set up PTOS")
+            .setView(content)
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        setupDialog?.show()
     }
 
     private fun createNewWorkspace(withDemoData: Boolean) {
