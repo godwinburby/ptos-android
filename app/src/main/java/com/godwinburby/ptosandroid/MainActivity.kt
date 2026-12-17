@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.app.AlertDialog
+import android.Manifest
+import android.content.pm.PackageManager
 import android.app.DownloadManager
 import android.content.ContentValues
 import android.net.Uri
@@ -229,6 +231,16 @@ class MainActivity : android.app.Activity() {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         openSavedWorkspaceOrShowSetup()
+        ReminderWork.ensurePeriodic(this)
+        ReminderWork.syncSoon(this)
+        requestTodoNotificationPermission()
+    }
+
+    private fun requestTodoNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 5201)
+        }
     }
 
     override fun onResume() {
@@ -559,6 +571,11 @@ class MainActivity : android.app.Activity() {
                 val module = Python.getInstance().getModule("ptos_android_server")
                 pythonModule = module
                 val port = module.callAttr("start_server", workspacePath).toInt()
+                // Schedule reminders using PTOS's own parser/config. Android owns delivery
+                // after this point, even when the Activity and Flask server are stopped.
+                val remindersJson = module.callAttr("get_native_reminders_json", workspacePath).toString()
+                ReminderScheduler.sync(this@MainActivity, remindersJson)
+                ReminderWork.ensurePeriodic(this@MainActivity)
                 activePort = port
                 activeWorkspacePath = workspacePath
                 consecutiveHealthFailures = 0
