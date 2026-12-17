@@ -14,6 +14,7 @@ import org.json.JSONArray
 object ReminderScheduler {
     private const val PREFS = "ptos_native_reminders"
     private const val KEY_IDS = "scheduled_ids"
+    private const val KEY_FIRED = "fired_ids"
     private const val CHANNEL_ID = "ptos_todo_reminders"
 
     fun sync(context: Context, remindersJson: String) {
@@ -21,14 +22,18 @@ object ReminderScheduler {
         val reminders = JSONArray(remindersJson)
         val desired = linkedSetOf<String>()
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val previous = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getStringSet(KEY_IDS, emptySet())?.toSet() ?: emptySet()
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val previous = preferences.getStringSet(KEY_IDS, emptySet())?.toSet() ?: emptySet()
+        val fired = preferences.getStringSet(KEY_FIRED, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val activeIds = linkedSetOf<String>()
 
         for (index in 0 until reminders.length()) {
             val item = reminders.optJSONObject(index) ?: continue
             val id = item.optString("id")
             val fireAt = item.optLong("fire_at_ms", 0L)
             if (id.isBlank() || fireAt <= System.currentTimeMillis()) continue
+            activeIds.add(id)
+            if (id in fired) continue
             desired.add(id)
             val intent = Intent(context, TodoReminderReceiver::class.java).apply {
                 action = TodoReminderReceiver.ACTION_SHOW_REMINDER
@@ -63,8 +68,11 @@ object ReminderScheduler {
                 pending.cancel()
             }
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putStringSet(KEY_IDS, desired).apply()
+        fired.retainAll(activeIds)
+        preferences.edit()
+            .putStringSet(KEY_IDS, desired)
+            .putStringSet(KEY_FIRED, fired)
+            .apply()
     }
 
     fun createNotificationChannel(context: Context) {
@@ -77,6 +85,13 @@ object ReminderScheduler {
             }
             manager.createNotificationChannel(channel)
         }
+    }
+
+    fun markFired(context: Context, id: String) {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val fired = preferences.getStringSet(KEY_FIRED, emptySet())?.toMutableSet() ?: mutableSetOf()
+        fired.add(id)
+        preferences.edit().putStringSet(KEY_FIRED, fired).apply()
     }
 
     internal fun channelId(): String = CHANNEL_ID
