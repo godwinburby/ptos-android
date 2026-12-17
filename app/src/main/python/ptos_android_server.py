@@ -9,6 +9,9 @@ import threading
 from werkzeug.serving import make_server
 
 LIVE_WORKSPACE = "/storage/emulated/0/ptos-data"
+# Keep the WebView origin stable so browser preferences (including ptos-theme)
+# remain available after the Android Activity and Flask server are restarted.
+ANDROID_SERVER_PORT = 8765
 _server = None
 _server_thread = None
 _ptos = None
@@ -198,7 +201,7 @@ def start_server(data_dir):
             methods=["GET"],
         )
 
-    _server = make_server("127.0.0.1", 0, app, threaded=True)
+    _server = make_server("127.0.0.1", ANDROID_SERVER_PORT, app, threaded=True)
     _server_thread = threading.Thread(
         target=_server.serve_forever,
         name="ptos-android-flask",

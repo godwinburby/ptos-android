@@ -4,6 +4,19 @@ plugins {
     id("com.chaquo.python")
 }
 
+// CI supplies one persistent keystore for every installable APK.
+// Local development can still use Gradle's normal debug keystore.
+val stableKeystorePath = System.getenv("PTOS_KEYSTORE_PATH")
+val stableKeystorePassword = System.getenv("PTOS_KEYSTORE_PASSWORD")
+val stableKeyAlias = System.getenv("PTOS_KEY_ALIAS")
+val stableKeyPassword = System.getenv("PTOS_KEY_PASSWORD")
+val hasStableSigning = listOf(
+    stableKeystorePath,
+    stableKeystorePassword,
+    stableKeyAlias,
+    stableKeyPassword
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.godwinburby.ptosandroid"
     compileSdk = 35
@@ -11,9 +24,26 @@ android {
         applicationId = "com.godwinburby.ptosandroid"
         minSdk = 24
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.4.1"
+        versionCode = 15
+        versionName = "0.4.2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+    signingConfigs {
+        if (hasStableSigning) {
+            create("stable") {
+                storeFile = file(stableKeystorePath!!)
+                storePassword = stableKeystorePassword
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        getByName("debug") {
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
