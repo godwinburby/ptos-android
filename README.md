@@ -36,9 +36,19 @@ Gradle stages ptos.py, ptos_service.py, ptos_todo.py, ptos_widgets.py, starters/
 
 ## Build and test
 
-GitHub Actions builds a debug APK. Install it only for the isolated integration test. The expected shared workspace is /storage/emulated/0/PTOS-Android-Integration-Test. If shared-storage access is unavailable, Android uses the app-specific external files directory instead.
+The GitHub Actions workflow runs lightweight checks before producing the debug APK:
 
-Acceptance requires the actual PTOS home screen to load on a physical Android device, core read/write flows to work against disposable data, and the Android health endpoint to report the isolated workspace. A successful Gradle build alone is not acceptance.
+1. Install the development dependencies from the pinned PTOS submodule.
+2. Run the existing PTOS pytest regression suite from that exact pinned revision.
+3. Run Android-adapter safety tests. These use pytest temporary directories and do not access the real Android workspace.
+4. Compile the Android application and assemble the debug APK.
+5. Upload the JUnit XML test reports and debug APK as separate workflow artifacts.
+
+No Android emulator or cloud device is started by this workflow. The Kotlin source is compile-checked as part of the Gradle APK build; a separate Kotlin unit-test suite has not yet been added because the current Activity logic is closely coupled to Android APIs.
+
+A successful CI run means the pinned PTOS Python suite and Android adapter safety tests passed and the APK compiled. It does not prove that the app launches or behaves correctly on a physical Android device.
+
+Install the APK only for deliberate device acceptance testing. Verify the actual PTOS home screen, workspace access, core read/write flows, app restart behaviour and the Android health endpoint on the target device. Never point automated CI tests at the real shared workspace or copy live PTOS data into test fixtures.
 
 ## Safety and limitations
 
