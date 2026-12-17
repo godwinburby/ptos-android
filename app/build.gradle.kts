@@ -38,6 +38,14 @@ android {
                 signingConfig = signingConfigs.getByName("stable")
             }
         }
+        getByName("release") {
+            // Keep release behaviour conservative until real-device testing justifies shrinking.
+            isMinifyEnabled = false
+            isShrinkResources = false
+            if (signingConfigs.findByName("stable") != null) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
