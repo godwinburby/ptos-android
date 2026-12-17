@@ -10,6 +10,8 @@ import android.app.DownloadManager
 import android.content.ContentValues
 import android.net.Uri
 import android.os.Bundle
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -54,6 +56,7 @@ class MainActivity : android.app.Activity() {
     private val monitorHandler = Handler(Looper.getMainLooper())
     private val monitorInFlight = AtomicBoolean(false)
     private var webView: WebView? = null
+    private var systemBarsRoot: FrameLayout? = null
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     @Volatile private var webAuthUsername: String? = null
     @Volatile private var webAuthPassword: String? = null
@@ -96,6 +99,47 @@ class MainActivity : android.app.Activity() {
     private val appPrefs by lazy { getSharedPreferences("ptos_android_settings", MODE_PRIVATE) }
     private val uiThemeMirrorKey = "ui_theme_mirror"
     private val uiScaleMirrorKey = "ui_scale_mirror"
+
+    private fun applySystemBarTheme(theme: String? = appPrefs.getString(uiThemeMirrorKey, null)) {
+        val dark = when (theme) {
+            "dark" -> true
+            "light" -> false
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+        val barColor = if (dark) Color.rgb(16, 18, 24) else Color.WHITE
+
+        // Android 15 enforces edge-to-edge for newer target SDKs. Set both the
+        // window/decor background and the inset root so transparent system bars
+        // reveal a matching surface instead of the theme's default white.
+        window.statusBarColor = barColor
+        window.navigationBarColor = barColor
+        window.decorView.setBackgroundColor(barColor)
+        systemBarsRoot?.setBackgroundColor(barColor)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+
+        val lightBarMask =
+            android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val appearance = if (dark) 0 else lightBarMask
+            window.insetsController?.setSystemBarsAppearance(appearance, lightBarMask)
+        } else {
+            @Suppress("DEPRECATION")
+            val lightFlags = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
+                android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (dark) {
+                window.decorView.systemUiVisibility and lightFlags.inv()
+            } else {
+                window.decorView.systemUiVisibility or lightFlags
+            }
+        }
+    }
     @Volatile private var uiBridgeToken: String? = null
 
     private inner class UiPreferenceBridge(private val token: String) {
@@ -104,8 +148,14 @@ class MainActivity : android.app.Activity() {
             if (suppliedToken != token) return
             when (key) {
                 "ptos-theme" -> when (value) {
-                    "dark", "light" -> appPrefs.edit().putString(uiThemeMirrorKey, value).commit()
-                    "auto" -> appPrefs.edit().remove(uiThemeMirrorKey).commit()
+                    "dark", "light" -> {
+                        appPrefs.edit().putString(uiThemeMirrorKey, value).commit()
+                        runOnUiThread { applySystemBarTheme(value) }
+                    }
+                    "auto" -> {
+                        appPrefs.edit().remove(uiThemeMirrorKey).commit()
+                        runOnUiThread { applySystemBarTheme(null) }
+                    }
                 }
                 "ptos.uiScale" -> when (value) {
                     "1.15", "1.3", "1.5" -> appPrefs.edit().putString(uiScaleMirrorKey, value).commit()
@@ -118,7 +168,10 @@ class MainActivity : android.app.Activity() {
         fun removePreference(key: String, suppliedToken: String) {
             if (suppliedToken != token) return
             when (key) {
-                "ptos-theme" -> appPrefs.edit().remove(uiThemeMirrorKey).commit()
+                "ptos-theme" -> {
+                    appPrefs.edit().remove(uiThemeMirrorKey).commit()
+                    runOnUiThread { applySystemBarTheme(null) }
+                }
                 "ptos.uiScale" -> appPrefs.edit().remove(uiScaleMirrorKey).commit()
             }
         }
@@ -246,6 +299,7 @@ class MainActivity : android.app.Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        applySystemBarTheme()
         openSavedWorkspaceOrShowSetup()
         ReminderWork.ensurePeriodic(this)
         requestTodoNotificationPermission()
@@ -739,6 +793,14 @@ class MainActivity : android.app.Activity() {
                                         window.__ptosPrefsBridgeInstalled = true;
                                         var token = ${JSONObject.quote(token)};
                                         var storage = window.localStorage;
+                                        try {
+                                            var currentTheme = storage.getItem("ptos-theme");
+                                            if (currentTheme === "dark" || currentTheme === "light" || currentTheme === "auto") {
+                                                window.PTOSNativePrefs.setPreference("ptos-theme", currentTheme, token);
+                                            } else {
+                                                window.PTOSNativePrefs.removePreference("ptos-theme", token);
+                                            }
+                                        } catch (e) {}
                                         var proto = Storage.prototype;
                                         var originalSet = proto.setItem;
                                         var originalRemove = proto.removeItem;
@@ -918,7 +980,9 @@ class MainActivity : android.app.Activity() {
                             )
                         )
                     }
+                    systemBarsRoot = contentRoot
                     setContentView(contentRoot)
+                    applySystemBarTheme()
                     contentRoot.requestApplyInsets()
                     monitorHandler.removeCallbacks(healthMonitor)
                     monitorHandler.postDelayed(healthMonitor, 8000)
