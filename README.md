@@ -84,3 +84,17 @@ or `pm clear`; it does not independently survive either operation.
 The live PTOS workspace remains outside this preference mechanism. No theme or
 display-size setting is written to `config.toml`, and the canonical PTOS
 repository and normal desktop-browser behaviour are unchanged.
+
+## Android WebView integration
+
+- JavaScript alerts, confirmations and prompts are handled by native dialogs.
+- The Android Back button navigates WebView history before leaving the app.
+- The WebView resizes for the on-screen keyboard and applies status/navigation/IME insets.
+- HTML file inputs use Android's document picker. HTTP downloads use DownloadManager with the active WebView cookies and in-memory Basic Auth credentials; Blob-based exports are saved through MediaStore to Downloads.
+- The Android minimum supported version is Android 11 (API 30).
+
+## Android app backup
+
+Android Auto Backup is limited to the `ptos_android_settings.xml` SharedPreferences file. This retains non-secret app settings such as the selected workspace path and device-local UI preferences. WebView databases (including saved HTTP-auth credentials), WebView storage/cache, app files and old private workspace copies are not included. Android 11 uses `backup_rules.xml`; Android 12 and later use `data_extraction_rules.xml`.
+
+The APK is signed with the repository's persistent keystore secrets so updates can install over an existing build. On successful pushes to `main`, the workflow publishes a standalone APK release asset and also retains the Actions artifact and test reports. Pull-request builds do not publish releases.
