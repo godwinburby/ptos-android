@@ -31,7 +31,7 @@ object ReminderScheduler {
             val item = reminders.optJSONObject(index) ?: continue
             val id = item.optString("id")
             val fireAt = item.optLong("fire_at_ms", 0L)
-            if (id.isBlank() || fireAt <= System.currentTimeMillis()) continue
+            if (id.isBlank() || fireAt <= 0L) continue
             activeIds.add(id)
             if (id in fired) continue
             desired.add(id)
@@ -45,12 +45,13 @@ object ReminderScheduler {
                 context, id.hashCode() and 0x7fffffff, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val scheduledAt = maxOf(fireAt, System.currentTimeMillis() + 1000L)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 alarmManager.canScheduleExactAlarms()) {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pending)
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, scheduledAt, pending)
             } else {
                 // Android may defer this while Doze is active. Exact-alarm access is optional.
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pending)
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, scheduledAt, pending)
             }
         }
 
