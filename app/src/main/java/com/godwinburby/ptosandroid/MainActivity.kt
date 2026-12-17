@@ -233,12 +233,52 @@ class MainActivity : android.app.Activity() {
         openSavedWorkspaceOrShowSetup()
         ReminderWork.ensurePeriodic(this)
         requestTodoNotificationPermission()
+        if (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            requestExactAlarmAccessIfNeeded()
+        }
     }
 
     private fun requestTodoNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 5201)
+        }
+    }
+
+
+    private fun requestExactAlarmAccessIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val alarmManager = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
+        if (alarmManager.canScheduleExactAlarms()) return
+        if (appPrefs.getBoolean("exact_alarm_prompted", false)) return
+        appPrefs.edit().putBoolean("exact_alarm_prompted", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Enable on-time PTOS reminders")
+            .setMessage(
+                "Allow PTOS to schedule exact alarms so task reminders can appear close to their configured time. " +
+                "If you skip this, Android may delay reminders, especially during battery saving."
+            )
+            .setPositiveButton("Open settings") { _, _ ->
+                try {
+                    startActivity(Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:$packageName")
+                    ))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Enable Alarms & reminders for PTOS in Android special app access settings.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 5201 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            requestExactAlarmAccessIfNeeded()
         }
     }
 
