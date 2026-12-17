@@ -24,7 +24,7 @@ class TodoReminderReceiver : BroadcastReceiver() {
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
-        }.setSmallIcon(R.drawable.ptos_launcher)
+        }.setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
