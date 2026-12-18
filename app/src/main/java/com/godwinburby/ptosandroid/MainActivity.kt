@@ -1161,7 +1161,7 @@ class MainActivity : android.app.Activity() {
                             val topInset = insets.getInsets(WindowInsets.Type.statusBars()).top
                             val navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
                             val keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
-                            root.setPadding(0, topInset, 0, maxOf(navigationBottom, keyboardBottom))
+                            root.setPadding(0, topInset, 0, keyboardBottom)
                             insets
                         }
                         addView(
