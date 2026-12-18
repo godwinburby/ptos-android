@@ -388,41 +388,53 @@ class MainActivity : android.app.Activity() {
     private fun showStartupScreen() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 64, 40, 32)
+            setPadding(40, 48, 40, 32)
         }
         layout.addView(TextView(this).apply {
-            text = "PTOS Android"
+            text = "Welcome to PTOS"
             textSize = 26f
         })
         layout.addView(TextView(this).apply {
-            text = "Live workspace:\n/storage/emulated/0/ptos-data\n\nAndroid and Termux will use the same files. A verified change-detection backup runs before PTOS opens. Backups are stored separately in:\n/storage/emulated/0/ptos-backups\n\nDo not open PTOS in Termux while it is running here."
+            text = "Your PTOS information is stored in a folder on this phone.\n\n" +
+                "Already use PTOS in Termux on this phone? Choose “Open existing PTOS workspace” to use the same information in both apps. Do not run PTOS in Termux and PTOS Android at the same time.\n\n" +
+                "PTOS checks a separate backup before opening. Backups are saved in the PTOS-Backups folder on this phone.\n\n" +
+                "Android requires “All files access” so PTOS can read and save its data and backups in shared storage. This is a broad file permission."
             textSize = 16f
             setPadding(0, 20, 0, 24)
         })
         layout.addView(Button(this).apply {
-            text = "Set up a new PTOS workspace"
+            text = "Create a new PTOS workspace"
             setOnClickListener { showFirstRunSetupChoices() }
         })
         layout.addView(Button(this).apply {
-            text = "Open shared live PTOS workspace"
+            text = "Open existing PTOS workspace"
             setOnClickListener {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-                    Toast.makeText(this@MainActivity, "Grant shared-storage access first.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Allow PTOS file access first.", Toast.LENGTH_LONG).show()
                     requestStorageAccess()
                 } else {
                     ensureWorkspaceAuthentication(sourceWorkspace.absolutePath)
                 }
             }
         })
+        val hasSharedWorkspace = sourceWorkspace.isDirectory &&
+            File(sourceWorkspace, "config/config.toml").isFile &&
+            File(sourceWorkspace, "records").isDirectory &&
+            File(sourceWorkspace, "notes").isDirectory
+        if (hasSharedWorkspace) {
+            layout.addView(Button(this).apply {
+                text = "Back up existing workspace"
+                setOnClickListener { backupSharedWorkspaceNow() }
+            })
+        }
         layout.addView(Button(this).apply {
-            text = "Create backup now"
-            setOnClickListener { backupSharedWorkspaceNow() }
-        })
-        layout.addView(Button(this).apply {
-            text = "Grant shared-storage access"
+            text = "Allow PTOS file access"
             setOnClickListener { requestStorageAccess() }
         })
-        setContentView(layout)
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(layout)
+        })
     }
 
     private var setupDialog: AlertDialog? = null
@@ -436,21 +448,21 @@ class MainActivity : android.app.Activity() {
             setPadding(48, 8, 48, 8)
         }
         content.addView(TextView(this).apply {
-            text = "This creates /storage/emulated/0/ptos-data and the separate " +
-                "/storage/emulated/0/ptos-backups folder. Setup is allowed only when " +
-                "ptos-data does not exist or is completely empty. Existing data is never overwritten."
+            text = "This creates a new PTOS data folder and a separate backup folder on this phone. " +
+                "Setup will continue only if the PTOS data folder does not exist or is empty. " +
+                "If it already contains files, PTOS will stop rather than overwrite them."
             textSize = 16f
             setPadding(0, 8, 0, 24)
         })
         content.addView(Button(this).apply {
-            text = "Start with demo data (recommended)"
+            text = "Start with sample data (recommended)"
             setOnClickListener {
                 setupDialog?.dismiss()
                 showNewWorkspaceCredentials(withDemoData = true)
             }
         })
         content.addView(Button(this).apply {
-            text = "Start with an empty workspace"
+            text = "Start with a blank workspace"
             setOnClickListener {
                 setupDialog?.dismiss()
                 showNewWorkspaceCredentials(withDemoData = false)
