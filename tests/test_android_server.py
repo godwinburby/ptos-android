@@ -106,3 +106,65 @@ def test_create_workspace_refuses_when_ptos_is_already_loaded(
         adapter.create_workspace(str(workspace), demo=False)
 
     assert not workspace.exists()
+
+
+
+def test_create_workspace_requires_credentials_before_creating_directory(
+    adapter, tmp_path, monkeypatch
+):
+    workspace = tmp_path / "ptos-data"
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    with pytest.raises(ValueError, match="username"):
+        adapter.create_workspace(str(workspace), demo=False)
+
+    assert not workspace.exists()
+
+
+@pytest.mark.parametrize(
+    "auth_section",
+    [
+        "",
+        "[auth]\nenabled = false\nusername = 'person'\npassword = 'hash'\n",
+        "[auth]\nenabled = true\nusername = ''\npassword = 'hash'\n",
+        "[auth]\nenabled = true\nusername = 'person'\npassword = ''\n",
+    ],
+)
+def test_auth_status_requires_enabled_flag_and_nonempty_credentials(
+    adapter, tmp_path, monkeypatch, auth_section
+):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    (workspace / "config" / "config.toml").write_text(auth_section, encoding="utf-8")
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    assert adapter.get_auth_status(str(workspace)) == "setup_required"
+
+
+def test_auth_status_accepts_enabled_credentials(adapter, tmp_path, monkeypatch):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    (workspace / "config" / "config.toml").write_text(
+        "[auth]\nenabled = true\nusername = 'person'\npassword = 'pbkdf2$hash'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    assert adapter.get_auth_status(str(workspace)) == "enabled"
+
+
+def test_start_server_fails_closed_before_loading_unprotected_workspace(
+    adapter, tmp_path, monkeypatch
+):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    (workspace / "config" / "config.toml").write_text(
+        "[auth]\nenabled = false\nusername = ''\npassword = ''\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    def unexpected_load(_path):
+        raise AssertionError("PTOS must not load before authentication is enabled.")
+
+    monkeypatch.setattr(adapter, "_load_ptos", unexpected_load)
+
+    with pytest.raises(RuntimeError, match="does not have working authentication"):
+        adapter.start_server(str(workspace))
