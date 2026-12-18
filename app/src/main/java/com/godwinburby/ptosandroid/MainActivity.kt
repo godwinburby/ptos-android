@@ -394,8 +394,13 @@ class MainActivity : android.app.Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 24, 32, 20)
             setBackgroundColor(screenBackground)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val topInset = insets.getInsets(WindowInsets.Type.statusBars()).top
+                val bottomInset = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+                view.setPadding(32, topInset + 16, 32, bottomInset + 12)
+                insets
+            }
         }
         val instructions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -458,6 +463,7 @@ class MainActivity : android.app.Activity() {
         }
         root.addView(actions)
         setContentView(root)
+        root.requestApplyInsets()
     }
 
     private var setupDialog: AlertDialog? = null
