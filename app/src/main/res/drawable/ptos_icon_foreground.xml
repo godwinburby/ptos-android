@@ -4,11 +4,7 @@
     android:viewportWidth="432" android:viewportHeight="432">
     <!-- Scale the complete artwork into Android’s central adaptive-icon safe zone. -->
     <group android:scaleX="0.70" android:scaleY="0.70" android:pivotX="216" android:pivotY="216">
-    <!-- Teal orbit accents. -->
-    <path android:pathData="M91,145 C111,80 185,63 253,83 C274,89 294,100 310,114"
-        android:strokeColor="#00E2D2" android:strokeWidth="10" android:strokeLineCap="round" android:fillColor="@android:color/transparent"/>
-    <path android:pathData="M120,292 C157,337 245,350 306,309"
-        android:strokeColor="#00C9C6" android:strokeWidth="10" android:strokeLineCap="round" android:fillColor="@android:color/transparent"/>
+    <!-- The four tiles form the complete mark; no detached orbit strokes. -->
     <!-- Calendar tile -->
     <path android:pathData="M93,91 H205 Q221,91 221,107 V219 Q221,235 205,235 H93 Q77,235 77,219 V107 Q77,91 93,91 Z" android:fillColor="#DDF3FF"/>
     <path android:pathData="M111,124 H187 Q197,124 197,134 V202 Q197,212 187,212 H111 Q101,212 101,202 V134 Q101,124 111,124 Z" android:strokeColor="#092B70" android:strokeWidth="9" android:fillColor="@android:color/transparent"/>
