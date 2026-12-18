@@ -386,39 +386,60 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun showStartupScreen() {
-        val layout = LinearLayout(this).apply {
+        val darkMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val screenBackground = if (darkMode) Color.rgb(16, 18, 24) else Color.WHITE
+        val primaryText = if (darkMode) Color.WHITE else Color.rgb(25, 25, 25)
+        val secondaryText = if (darkMode) Color.rgb(220, 220, 220) else Color.rgb(55, 55, 55)
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 48, 40, 32)
+            setPadding(32, 24, 32, 20)
+            setBackgroundColor(screenBackground)
         }
-        layout.addView(TextView(this).apply {
+        val instructions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(8, 8, 8, 16)
+        }
+        instructions.addView(TextView(this).apply {
             text = "Welcome to PTOS"
             textSize = 26f
+            setTextColor(primaryText)
         })
-        layout.addView(TextView(this).apply {
-            text = "Your information is kept on this phone in a folder named ptos-data.\n\n" +
-                "GETTING STARTED\n" +
-                "1. New to PTOS? Choose “Create a new PTOS workspace” and follow the steps to create a username and password.\n" +
-                "2. Already have PTOS data in Termux? Choose “Open existing PTOS workspace” and sign in with its credentials.\n" +
-                "3. If Android asks for file access, allow it in the settings screen and return to PTOS.\n" +
-                "4. Wait for the backup check before using your workspace.\n\n" +
-                "USING PTOS WITH TERMUX\n" +
-                "Both apps can use the same ptos-data folder. Never run PTOS in Termux and PTOS Android at the same time.\n\n" +
-                "BACKUPS\n" +
-                "PTOS checks its separate ptos-backups folder before opening. Keep an additional copy of important data somewhere safe.\n\n" +
-                "ABOUT FILE ACCESS\n" +
-                "Android's “All files access” permission allows PTOS to read and write files across shared phone storage, not just its own folders. Grant it only if you trust the app."
+        instructions.addView(TextView(this).apply {
+            text = "Your information is stored on this phone in a folder named ptos-data.\n\n" +
+                "NEW TO PTOS? Choose “Create a new PTOS workspace” and follow the steps to set a username and password.\n\n" +
+                "ALREADY USE PTOS IN TERMUX? Choose “Open existing PTOS workspace” and sign in with your existing credentials. Both apps use the same folder, so never run them at the same time.\n\n" +
+                "BACKUPS: PTOS checks a separate ptos-backups folder before opening. Keep another copy of important data somewhere safe.\n\n" +
+                "FILE ACCESS: Android will ask you to allow “All files access”. This lets PTOS read and write files in shared phone storage. Grant it only if you trust this app."
             textSize = 16f
-            setPadding(0, 20, 0, 24)
+            setTextColor(secondaryText)
+            setPadding(0, 16, 0, 8)
         })
-        layout.addView(Button(this).apply {
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            setBackgroundColor(screenBackground)
+            addView(instructions)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 8, 0, 0)
+            setBackgroundColor(screenBackground)
+        }
+        actions.addView(Button(this).apply {
             text = "Create a new PTOS workspace"
             setOnClickListener { showFirstRunSetupChoices() }
         })
-        layout.addView(Button(this).apply {
+        actions.addView(Button(this).apply {
             text = "Open existing PTOS workspace"
             setOnClickListener {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-                    Toast.makeText(this@MainActivity, "Allow PTOS file access first.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@MainActivity, "Allow PTOS file access in Android settings, then return here.", Toast.LENGTH_LONG).show()
                     requestStorageAccess()
                 } else {
                     ensureWorkspaceAuthentication(sourceWorkspace.absolutePath)
@@ -430,21 +451,13 @@ class MainActivity : android.app.Activity() {
             File(sourceWorkspace, "records").isDirectory &&
             File(sourceWorkspace, "notes").isDirectory
         if (hasSharedWorkspace) {
-            layout.addView(Button(this).apply {
+            actions.addView(Button(this).apply {
                 text = "Back up existing workspace"
                 setOnClickListener { backupSharedWorkspaceNow() }
             })
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-            layout.addView(Button(this).apply {
-                text = "Allow PTOS file access"
-                setOnClickListener { requestStorageAccess() }
-            })
-        }
-        setContentView(ScrollView(this).apply {
-            isFillViewport = true
-            addView(layout)
-        })
+        root.addView(actions)
+        setContentView(root)
     }
 
     private var setupDialog: AlertDialog? = null
