@@ -3,7 +3,7 @@
     android:width="108dp" android:height="108dp"
     android:viewportWidth="432" android:viewportHeight="432">
     <!-- Scale the complete artwork into Android’s central adaptive-icon safe zone. -->
-    <group android:scaleX="0.70" android:scaleY="0.70" android:pivotX="216" android:pivotY="216">
+    <group android:scaleX="0.70" android:scaleY="0.70" android:pivotX="216" android:pivotY="216" android:translateX="-6" android:translateY="-16">
     <!-- The four tiles form the complete mark; no detached orbit strokes. -->
     <!-- Calendar tile -->
     <path android:pathData="M93,91 H205 Q221,91 221,107 V219 Q221,235 205,235 H93 Q77,235 77,219 V107 Q77,91 93,91 Z" android:fillColor="#DDF3FF"/>
