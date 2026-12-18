@@ -106,3 +106,162 @@ def test_create_workspace_refuses_when_ptos_is_already_loaded(
         adapter.create_workspace(str(workspace), demo=False)
 
     assert not workspace.exists()
+
+
+
+def test_create_workspace_requires_credentials_before_creating_directory(
+    adapter, tmp_path, monkeypatch
+):
+    workspace = tmp_path / "ptos-data"
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    with pytest.raises(ValueError, match="username"):
+        adapter.create_workspace(str(workspace), demo=False)
+
+    assert not workspace.exists()
+
+
+@pytest.mark.parametrize(
+    "auth_section",
+    [
+        "",
+        "[auth]\nenabled = false\nusername = 'person'\npassword = 'hash'\n",
+        "[auth]\nenabled = true\nusername = ''\npassword = 'hash'\n",
+        "[auth]\nenabled = true\nusername = 'person'\npassword = ''\n",
+    ],
+)
+def test_auth_status_requires_enabled_flag_and_nonempty_credentials(
+    adapter, tmp_path, monkeypatch, auth_section
+):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    (workspace / "config" / "config.toml").write_text(auth_section, encoding="utf-8")
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    assert adapter.get_auth_status(str(workspace)) == "setup_required"
+
+
+def test_auth_status_accepts_enabled_credentials(adapter, tmp_path, monkeypatch):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    (workspace / "config" / "config.toml").write_text(
+        "[auth]\nenabled = true\nusername = 'person'\npassword = 'pbkdf2$hash'\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    assert adapter.get_auth_status(str(workspace)) == "enabled"
+
+
+def test_start_server_fails_closed_before_loading_unprotected_workspace(
+    adapter, tmp_path, monkeypatch
+):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    (workspace / "config" / "config.toml").write_text(
+        "[auth]\nenabled = false\nusername = ''\npassword = ''\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    def unexpected_load(_path):
+        raise AssertionError("PTOS must not load before authentication is enabled.")
+
+    monkeypatch.setattr(adapter, "_load_ptos", unexpected_load)
+
+    with pytest.raises(RuntimeError, match="does not have working authentication"):
+        adapter.start_server(str(workspace))
+
+
+
+def test_existing_authenticated_workspace_credentials_are_not_replaced(
+    adapter, tmp_path, monkeypatch
+):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    config_path = workspace / "config" / "config.toml"
+    original = (
+        "[auth]\nenabled = true\nusername = 'existing-user'\n"
+        "password = 'existing-password-hash'\n"
+    )
+    config_path.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    def unexpected_load(_path):
+        raise AssertionError("Already-authenticated workspaces must not be rewritten.")
+
+    monkeypatch.setattr(adapter, "_load_ptos", unexpected_load)
+
+    with pytest.raises(RuntimeError, match="already has authentication enabled"):
+        adapter.configure_existing_workspace_auth(
+            str(workspace), "replacement-user", "replacement-password"
+        )
+
+    assert config_path.read_text(encoding="utf-8") == original
+
+
+def test_auth_status_fails_closed_for_invalid_toml(adapter, tmp_path, monkeypatch):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    (workspace / "config" / "config.toml").write_text(
+        "[auth\nenabled = true\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    with pytest.raises(RuntimeError, match="could not be read safely"):
+        adapter.get_auth_status(str(workspace))
+
+
+
+def test_auth_setup_hashes_credentials_and_enables_auth_atomically(
+    adapter, tmp_path, monkeypatch
+):
+    import io
+    import tomllib
+
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    config_path = workspace / "config" / "config.toml"
+    config_path.write_text(
+        "[auth]\nenabled = false\nusername = ''\npassword = ''\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+    monkeypatch.setattr(adapter, "_workspace", str(workspace))
+
+    class FakeAtomicWrite:
+        def __init__(self, path, resource):
+            assert resource == "config"
+            self.path = Path(path)
+            self.buffer = io.BytesIO()
+
+        def __enter__(self):
+            return self
+
+        def read_text(self):
+            return self.path.read_text(encoding="utf-8")
+
+        @property
+        def stream(self):
+            return self.buffer
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            if exc_type is None:
+                self.path.write_bytes(self.buffer.getvalue())
+            return False
+
+    class FakePTOS:
+        CONFIG_PATH = str(config_path)
+        AtomicWrite = FakeAtomicWrite
+
+        @staticmethod
+        def set_auth(username, password):
+            import tomli_w
+
+            config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+            config["auth"]["username"] = username
+            config["auth"]["password"] = "pbkdf2$test-hash-of-" + password
+            with config_path.open("wb") as output:
+                tomli_w.dump(config, output)
+
+    adapter._enable_authentication(FakePTOS, "new-user", "new-password")
+
+    config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    assert config["auth"]["enabled"] is True
+    assert config["auth"]["username"] == "new-user"
+    assert config["auth"]["password"] == "pbkdf2$test-hash-of-new-password"
+    assert adapter.get_auth_status(str(workspace)) == "enabled"
