@@ -66,6 +66,8 @@ class MainActivity : android.app.Activity() {
     private var consecutiveHealthFailures = 0
     private var recoveryAttempts = 0
     private var pythonModule: PyObject? = null
+    @Volatile private var authCheckInProgress = false
+    @Volatile private var authSetupDialogShowing = false
 
     private val healthMonitor = object : Runnable {
         override fun run() {
@@ -380,8 +382,7 @@ class MainActivity : android.app.Activity() {
             showStartupScreen()
             return
         }
-        appPrefs.edit().putString("workspace_path", path).apply()
-        startPythonServer(path)
+        ensureWorkspaceAuthentication(path)
     }
 
     private fun showStartupScreen() {
@@ -409,8 +410,7 @@ class MainActivity : android.app.Activity() {
                     Toast.makeText(this@MainActivity, "Grant shared-storage access first.", Toast.LENGTH_LONG).show()
                     requestStorageAccess()
                 } else {
-                    appPrefs.edit().putString("workspace_path", sourceWorkspace.absolutePath).apply()
-                    startPythonServer(sourceWorkspace.absolutePath)
+                    ensureWorkspaceAuthentication(sourceWorkspace.absolutePath)
                 }
             }
         })
@@ -446,14 +446,14 @@ class MainActivity : android.app.Activity() {
             text = "Start with demo data (recommended)"
             setOnClickListener {
                 setupDialog?.dismiss()
-                createNewWorkspace(withDemoData = true)
+                showNewWorkspaceCredentials(withDemoData = true)
             }
         })
         content.addView(Button(this).apply {
             text = "Start with an empty workspace"
             setOnClickListener {
                 setupDialog?.dismiss()
-                createNewWorkspace(withDemoData = false)
+                showNewWorkspaceCredentials(withDemoData = false)
             }
         })
         setupDialog = AlertDialog.Builder(this)
@@ -464,7 +464,55 @@ class MainActivity : android.app.Activity() {
         setupDialog?.show()
     }
 
-    private fun createNewWorkspace(withDemoData: Boolean) {
+    private fun showNewWorkspaceCredentials(withDemoData: Boolean) {
+        val usernameInput = EditText(this).apply {
+            hint = "Choose a PTOS username"
+            setSingleLine(true)
+        }
+        val passwordInput = EditText(this).apply {
+            hint = "Create a password"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val confirmInput = EditText(this).apply {
+            hint = "Confirm password"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 8, 48, 0)
+            addView(usernameInput)
+            addView(passwordInput)
+            addView(confirmInput)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Secure your PTOS workspace")
+            .setMessage("Create a username and password. You will need these credentials whenever you sign in to PTOS.")
+            .setView(fields)
+            .setPositiveButton("Create workspace", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val username = usernameInput.text.toString().trim()
+                val password = passwordInput.text.toString()
+                val confirmation = confirmInput.text.toString()
+                when {
+                    username.isBlank() -> Toast.makeText(this, "Enter a username.", Toast.LENGTH_SHORT).show()
+                    password.isBlank() -> Toast.makeText(this, "Create a password.", Toast.LENGTH_SHORT).show()
+                    password != confirmation -> Toast.makeText(this, "The passwords do not match.", Toast.LENGTH_SHORT).show()
+                    else -> {
+                        dialog.dismiss()
+                        createNewWorkspace(withDemoData, username, password)
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun createNewWorkspace(withDemoData: Boolean, username: String, password: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
             Toast.makeText(this, "Grant shared-storage access before setting up PTOS.", Toast.LENGTH_LONG).show()
             requestStorageAccess()
@@ -472,9 +520,9 @@ class MainActivity : android.app.Activity() {
         }
         setContentView(TextView(this).apply {
             text = if (withDemoData) {
-                "Creating PTOS with sample data…\n\nThe app will create and verify the first backup before opening."
+                "Creating secure PTOS workspace with sample data…\n\nThe app will enable sign-in and verify the first backup before opening."
             } else {
-                "Creating an empty PTOS workspace…\n\nThe app will create and verify the first backup before opening."
+                "Creating secure empty PTOS workspace…\n\nThe app will enable sign-in and verify the first backup before opening."
             }
             textSize = 18f
             setPadding(40, 80, 40, 40)
@@ -486,13 +534,15 @@ class MainActivity : android.app.Activity() {
                 module.callAttr(
                     "create_workspace",
                     sourceWorkspace.absolutePath,
-                    withDemoData
+                    withDemoData,
+                    username,
+                    password
                 )
                 appPrefs.edit().putString("workspace_path", sourceWorkspace.absolutePath).apply()
                 runOnUiThread {
                     Toast.makeText(
                         this,
-                        "PTOS workspace created. Initial backup verified.",
+                        "Secure PTOS workspace created. Initial backup verified.",
                         Toast.LENGTH_LONG
                     ).show()
                     startPythonServer(sourceWorkspace.absolutePath)
@@ -502,6 +552,108 @@ class MainActivity : android.app.Activity() {
                 runOnUiThread { showErrorScreen(details) }
             }
         }
+    }
+
+    private fun ensureWorkspaceAuthentication(workspacePath: String) {
+        if (serverStarted || authCheckInProgress || authSetupDialogShowing || isFinishing || isDestroyed) return
+        authCheckInProgress = true
+        executor.execute {
+            try {
+                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                val module = Python.getInstance().getModule("ptos_android_server")
+                val status = module.callAttr("get_auth_status", workspacePath).toString()
+                runOnUiThread {
+                    authCheckInProgress = false
+                    if (status == "enabled") {
+                        appPrefs.edit().putString("workspace_path", workspacePath).apply()
+                        startPythonServer(workspacePath)
+                    } else {
+                        showExistingWorkspaceAuthSetup(workspacePath)
+                    }
+                }
+            } catch (error: Throwable) {
+                authCheckInProgress = false
+                val details = "PTOS could not verify workspace authentication.\n\n" +
+                    error.toString() + "\n\n" + error.stackTraceToString()
+                runOnUiThread { showErrorScreen(details) }
+            }
+        }
+    }
+
+    private fun showExistingWorkspaceAuthSetup(workspacePath: String) {
+        if (authSetupDialogShowing || isFinishing || isDestroyed) return
+        authSetupDialogShowing = true
+        val usernameInput = EditText(this).apply {
+            hint = "Choose a PTOS username"
+            setSingleLine(true)
+        }
+        val passwordInput = EditText(this).apply {
+            hint = "Create a password"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val confirmInput = EditText(this).apply {
+            hint = "Confirm password"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 8, 48, 0)
+            addView(usernameInput)
+            addView(passwordInput)
+            addView(confirmInput)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Protect this PTOS workspace")
+            .setMessage("This existing workspace does not have working sign-in protection. Set a username and password to continue. Existing data will not be changed.")
+            .setView(fields)
+            .setPositiveButton("Enable sign-in", null)
+            .setNegativeButton("Cancel", null)
+            .create()
+        dialog.setOnDismissListener { authSetupDialogShowing = false }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val username = usernameInput.text.toString().trim()
+                val password = passwordInput.text.toString()
+                val confirmation = confirmInput.text.toString()
+                when {
+                    username.isBlank() -> Toast.makeText(this, "Enter a username.", Toast.LENGTH_SHORT).show()
+                    password.isBlank() -> Toast.makeText(this, "Create a password.", Toast.LENGTH_SHORT).show()
+                    password != confirmation -> Toast.makeText(this, "The passwords do not match.", Toast.LENGTH_SHORT).show()
+                    else -> {
+                        dialog.dismiss()
+                        setContentView(TextView(this).apply {
+                            text = "Enabling PTOS sign-in…"
+                            textSize = 18f
+                            setPadding(40, 80, 40, 40)
+                        })
+                        executor.execute {
+                            try {
+                                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+                                val module = Python.getInstance().getModule("ptos_android_server")
+                                module.callAttr(
+                                    "configure_existing_workspace_auth",
+                                    workspacePath,
+                                    username,
+                                    password
+                                )
+                                WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword()
+                                runOnUiThread {
+                                    appPrefs.edit().putString("workspace_path", workspacePath).apply()
+                                    startPythonServer(workspacePath)
+                                }
+                            } catch (error: Throwable) {
+                                val details = "Could not enable PTOS sign-in.\n\n" +
+                                    error.toString() + "\n\n" + error.stackTraceToString()
+                                runOnUiThread { showErrorScreen(details) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun backupSharedWorkspaceNow() {
@@ -743,7 +895,6 @@ class MainActivity : android.app.Activity() {
                                     val usernameInput = EditText(this@MainActivity).apply {
                                         hint = "PTOS username"
                                         setSingleLine(true)
-                                        setText("godwin")
                                     }
                                     val passwordInput = EditText(this@MainActivity).apply {
                                         hint = "PTOS password"
