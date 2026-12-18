@@ -395,10 +395,10 @@ class MainActivity : android.app.Activity() {
             textSize = 26f
         })
         layout.addView(TextView(this).apply {
-            text = "Your PTOS information is stored in a folder on this phone.\n\n" +
-                "Already use PTOS in Termux on this phone? Choose “Open existing PTOS workspace” to use the same information in both apps. Do not run PTOS in Termux and PTOS Android at the same time.\n\n" +
-                "PTOS checks a separate backup before opening. Backups are saved in the PTOS-Backups folder on this phone.\n\n" +
-                "Android requires “All files access” so PTOS can read and save its data and backups in shared storage. This is a broad file permission."
+            text = "Your information is kept on this phone in a folder named ptos-data.\n\n" +
+                "Already use PTOS through Termux on this phone? Choose “Open existing PTOS workspace” to use the same folder in both apps. Do not run PTOS in Termux and PTOS Android at the same time.\n\n" +
+                "Before opening, PTOS checks a backup in a separate folder named ptos-backups.\n\n" +
+                "Android asks you to grant “All files access”. This lets PTOS read and write files across shared phone storage, not just its own folders. Grant this permission only if you trust the app."
             textSize = 16f
             setPadding(0, 20, 0, 24)
         })
