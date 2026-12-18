@@ -2,7 +2,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="432" android:viewportHeight="432">
-    <!-- Teal orbit accents; deliberately kept near the safe area. -->
+    <!-- Scale the complete artwork into Android’s central adaptive-icon safe zone. -->
+    <group android:scaleX="0.70" android:scaleY="0.70" android:pivotX="216" android:pivotY="216">
+    <!-- Teal orbit accents. -->
     <path android:pathData="M91,145 C111,80 185,63 253,83 C274,89 294,100 310,114"
         android:strokeColor="#00E2D2" android:strokeWidth="10" android:strokeLineCap="round" android:fillColor="@android:color/transparent"/>
     <path android:pathData="M120,292 C157,337 245,350 306,309"
@@ -23,4 +25,5 @@
     <!-- Analytics tile -->
     <path android:pathData="M243,243 H355 Q371,243 371,259 V371 Q371,387 355,387 H243 Q227,387 227,371 V259 Q227,243 243,243 Z" android:fillColor="#8CF0C2"/>
     <path android:pathData="M250,333 H273 V365 H250 Z M291,306 H314 V365 H291 Z M332,276 H355 V365 H332 Z" android:fillColor="#07505B"/>
+    </group>
 </vector>
