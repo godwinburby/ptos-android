@@ -6,6 +6,8 @@ Backups are stored beside it in /storage/emulated/0/ptos-backups.
 import os
 import sys
 import threading
+import tomllib
+import tomli_w
 from werkzeug.serving import make_server
 
 LIVE_WORKSPACE = "/storage/emulated/0/ptos-data"
@@ -40,6 +42,66 @@ def _validate_live_workspace(data_dir):
     if not os.access(workspace, os.R_OK | os.W_OK):
         raise RuntimeError("Android does not have read/write access to the shared PTOS folder.")
     return workspace
+
+
+
+def get_auth_status(data_dir):
+    """Return 'enabled' only when usable HTTP Basic Auth credentials exist."""
+    workspace = _validate_live_workspace(data_dir)
+    config_path = os.path.join(workspace, "config", "config.toml")
+    try:
+        with open(config_path, "r", encoding="utf-8") as config_file:
+            config = tomllib.load(config_file)
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise RuntimeError("PTOS authentication settings could not be read safely.") from error
+
+    auth = config.get("auth")
+    if not isinstance(auth, dict):
+        return "setup_required"
+    if (
+        auth.get("enabled") is True
+        and isinstance(auth.get("username"), str)
+        and bool(auth["username"].strip())
+        and isinstance(auth.get("password"), str)
+        and bool(auth["password"])
+    ):
+        return "enabled"
+    return "setup_required"
+
+
+def _enable_authentication(ptos, username, password):
+    """Set credentials using PTOS's password hasher, then enable auth atomically."""
+    if not isinstance(username, str) or not username.strip():
+        raise ValueError("A non-empty PTOS username is required.")
+    if not isinstance(password, str) or not password.strip():
+        raise ValueError("A non-empty PTOS password is required.")
+
+    # PTOS.set_auth() preserves the current enabled flag. The Android starter
+    # config intentionally defaults it to false, so explicitly enable it in
+    # a second AtomicWrite using PTOS's existing lock/backup/write mechanism.
+    ptos.set_auth(username.strip(), password)
+    with ptos.AtomicWrite(ptos.CONFIG_PATH, "config") as writer:
+        config = tomllib.loads(writer.read_text())
+        auth = config.get("auth")
+        if not isinstance(auth, dict):
+            raise RuntimeError("PTOS authentication configuration is invalid.")
+        auth["enabled"] = True
+        config["auth"] = auth
+        tomli_w.dump(config, writer.stream)
+
+    if get_auth_status(_workspace) != "enabled":
+        raise RuntimeError("PTOS authentication could not be verified after setup.")
+
+
+def configure_existing_workspace_auth(data_dir, username, password):
+    """Explicitly set credentials for an existing unprotected workspace."""
+    if get_auth_status(data_dir) == "enabled":
+        raise RuntimeError(
+            "This workspace already has authentication enabled. Existing credentials were not changed."
+        )
+    ptos = _load_ptos(data_dir)
+    _enable_authentication(ptos, username, password)
+    return {"ok": True, "auth": "enabled"}
 
 
 def _load_ptos(data_dir):
@@ -77,7 +139,7 @@ def _load_ptos(data_dir):
 
 
 
-def create_workspace(data_dir, demo=True):
+def create_workspace(data_dir, demo=True, username=None, password=None):
     """Create a brand-new shared workspace, optionally seeded with demo data.
 
     Refuses to initialise any non-empty directory so existing or partial data
@@ -98,7 +160,17 @@ def create_workspace(data_dir, demo=True):
                 "Choose Open shared live PTOS workspace instead."
             )
     else:
+        # Validate credentials before creating the workspace directory.
+        if not isinstance(username, str) or not username.strip():
+            raise ValueError("Create a PTOS username before setting up the workspace.")
+        if not isinstance(password, str) or not password.strip():
+            raise ValueError("Create a PTOS password before setting up the workspace.")
         os.makedirs(workspace, exist_ok=False)
+
+    if not isinstance(username, str) or not username.strip():
+        raise ValueError("Create a PTOS username before setting up the workspace.")
+    if not isinstance(password, str) or not password.strip():
+        raise ValueError("Create a PTOS password before setting up the workspace.")
 
     backup_dir = os.path.join(os.path.dirname(workspace), "ptos-backups")
     os.makedirs(backup_dir, exist_ok=True)
@@ -119,6 +191,7 @@ def create_workspace(data_dir, demo=True):
     ptos.init_ptos(demo=bool(demo))
     _ptos = ptos
     _workspace = workspace
+    _enable_authentication(ptos, username, password)
 
     result = backup_workspace(workspace, force=True)
     if not result.get("created") or not result.get("path"):
@@ -167,6 +240,15 @@ def start_server(data_dir):
             pass
         _server = None
         _server_thread = None
+
+    # Authentication must be configured before PTOS is loaded or Flask binds
+    # its loopback socket. This Android-only enforcement leaves original PTOS
+    # defaults and desktop behaviour unchanged.
+    if get_auth_status(data_dir) != "enabled":
+        raise RuntimeError(
+            "This PTOS workspace does not have working authentication enabled. "
+            "Set up a username and password before opening it in PTOS Android."
+        )
 
     ptos = _load_ptos(data_dir)
 
