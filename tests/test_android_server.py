@@ -205,3 +205,63 @@ def test_auth_status_fails_closed_for_invalid_toml(adapter, tmp_path, monkeypatc
 
     with pytest.raises(RuntimeError, match="could not be read safely"):
         adapter.get_auth_status(str(workspace))
+
+
+
+def test_auth_setup_hashes_credentials_and_enables_auth_atomically(
+    adapter, tmp_path, monkeypatch
+):
+    import io
+    import tomllib
+
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    config_path = workspace / "config" / "config.toml"
+    config_path.write_text(
+        "[auth]\nenabled = false\nusername = ''\npassword = ''\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+    monkeypatch.setattr(adapter, "_workspace", str(workspace))
+
+    class FakeAtomicWrite:
+        def __init__(self, path, resource):
+            assert resource == "config"
+            self.path = Path(path)
+            self.buffer = io.BytesIO()
+
+        def __enter__(self):
+            return self
+
+        def read_text(self):
+            return self.path.read_text(encoding="utf-8")
+
+        @property
+        def stream(self):
+            return self.buffer
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            if exc_type is None:
+                self.path.write_bytes(self.buffer.getvalue())
+            return False
+
+    class FakePTOS:
+        CONFIG_PATH = str(config_path)
+        AtomicWrite = FakeAtomicWrite
+
+        @staticmethod
+        def set_auth(username, password):
+            import tomli_w
+
+            config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+            config["auth"]["username"] = username
+            config["auth"]["password"] = "pbkdf2$test-hash-of-" + password
+            with config_path.open("wb") as output:
+                tomli_w.dump(config, output)
+
+    adapter._enable_authentication(FakePTOS, "new-user", "new-password")
+
+    config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    assert config["auth"]["enabled"] is True
+    assert config["auth"]["username"] == "new-user"
+    assert config["auth"]["password"] == "pbkdf2$test-hash-of-new-password"
+    assert adapter.get_auth_status(str(workspace)) == "enabled"
