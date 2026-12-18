@@ -50,7 +50,7 @@ def get_auth_status(data_dir):
     workspace = _validate_live_workspace(data_dir)
     config_path = os.path.join(workspace, "config", "config.toml")
     try:
-        with open(config_path, "r", encoding="utf-8") as config_file:
+        with open(config_path, "rb") as config_file:
             config = tomllib.load(config_file)
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise RuntimeError("PTOS authentication settings could not be read safely.") from error
