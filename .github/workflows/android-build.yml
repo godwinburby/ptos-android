@@ -1,4 +1,4 @@
-name: Android prototype build
+name: Android main release build
 
 on:
   push:
@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  debug-apk:
+  android-build:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository and pinned PTOS source
@@ -80,7 +80,8 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ptos-android-signing.jks"
           test -s "$RUNNER_TEMP/ptos-android-signing.jks"
 
-      - name: Build debug APK with persistent signing
+      - name: Build debug APK for pull-request testing
+        if: github.event_name == 'pull_request'
         env:
           PTOS_KEYSTORE_PATH: ${{ runner.temp }}/ptos-android-signing.jks
           PTOS_KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
@@ -88,7 +89,8 @@ jobs:
           PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
         run: gradle :app:assembleDebug
 
-      - name: Validate signed release APK
+      - name: Build signed release APK on main
+        if: github.ref == 'refs/heads/main'
         env:
           PTOS_KEYSTORE_PATH: ${{ runner.temp }}/ptos-android-signing.jks
           PTOS_KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
@@ -96,27 +98,31 @@ jobs:
           PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
         run: gradle :app:assembleRelease
 
-      - name: Publish direct APK download for main builds
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_NUMBER: ${{ github.run_number }}
+      - name: Prepare signed release APK and checksum
+        if: github.ref == 'refs/heads/main'
         run: |
-          TAG="android-build-${RUN_NUMBER}"
-          gh release create "${TAG}" \
-            "app/build/outputs/apk/debug/app-debug.apk#PTOS-Android.apk" \
-            --title "PTOS Android build ${RUN_NUMBER}" \
-            --notes "Automated APK from successful main-branch build ${RUN_NUMBER}. This is a test build, not a versioned production release." \
-            --prerelease
-          APK_URL="https://github.com/${GH_REPO}/releases/download/${TAG}/PTOS-Android.apk"
-          {
-            echo "## Direct APK download"
-            echo
-            echo "[Download PTOS Android APK](${APK_URL})"
-            echo
-            echo "This is the standalone APK file; no ZIP extraction is required."
-          } >> "${GITHUB_STEP_SUMMARY}"
+          cp app/build/outputs/apk/release/app-release.apk PTOS-Android.apk
+          sha256sum PTOS-Android.apk > PTOS-Android.apk.sha256
+
+      - name: Upload signed release APK
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ptos-android-signed-release
+          path: |
+            PTOS-Android.apk
+            PTOS-Android.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload debug APK for pull-request testing
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ptos-android-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Upload Python test reports
         if: always()
@@ -126,11 +132,3 @@ jobs:
           path: test-results/*.xml
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: ptos-android-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7
