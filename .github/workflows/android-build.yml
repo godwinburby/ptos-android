@@ -1,4 +1,4 @@
-name: Android main release build
+name: Android - CI and Main Build
 
 on:
   push:
