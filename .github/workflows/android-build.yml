@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ptos-android-main-release
+  cancel-in-progress: false
+
 jobs:
   android-build:
     runs-on: ubuntu-latest
