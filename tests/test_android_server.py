@@ -168,3 +168,40 @@ def test_start_server_fails_closed_before_loading_unprotected_workspace(
 
     with pytest.raises(RuntimeError, match="does not have working authentication"):
         adapter.start_server(str(workspace))
+
+
+
+def test_existing_authenticated_workspace_credentials_are_not_replaced(
+    adapter, tmp_path, monkeypatch
+):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    config_path = workspace / "config" / "config.toml"
+    original = (
+        "[auth]\nenabled = true\nusername = 'existing-user'\n"
+        "password = 'existing-password-hash'\n"
+    )
+    config_path.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    def unexpected_load(_path):
+        raise AssertionError("Already-authenticated workspaces must not be rewritten.")
+
+    monkeypatch.setattr(adapter, "_load_ptos", unexpected_load)
+
+    with pytest.raises(RuntimeError, match="already has authentication enabled"):
+        adapter.configure_existing_workspace_auth(
+            str(workspace), "replacement-user", "replacement-password"
+        )
+
+    assert config_path.read_text(encoding="utf-8") == original
+
+
+def test_auth_status_fails_closed_for_invalid_toml(adapter, tmp_path, monkeypatch):
+    workspace = make_valid_workspace(tmp_path / "ptos-data")
+    (workspace / "config" / "config.toml").write_text(
+        "[auth\nenabled = true\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(adapter, "LIVE_WORKSPACE", str(workspace))
+
+    with pytest.raises(RuntimeError, match="could not be read safely"):
+        adapter.get_auth_status(str(workspace))
