@@ -606,7 +606,7 @@ class MainActivity : android.app.Activity() {
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Protect this PTOS workspace")
-            .setMessage("This existing workspace does not have working sign-in protection. Set a username and password to continue. Existing data will not be changed.")
+            .setMessage("This existing workspace does not have working sign-in protection. Set a username and password to continue. Any previously stored but disabled credentials will be replaced by the credentials you enter; your records and notes will not be changed.")
             .setView(fields)
             .setPositiveButton("Enable sign-in", null)
             .setNegativeButton("Cancel", null)
