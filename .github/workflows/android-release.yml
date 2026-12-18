@@ -1,4 +1,4 @@
-name: Android versioned release
+name: Android - Publish Versioned Release
 
 on:
   workflow_dispatch:
