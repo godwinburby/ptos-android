@@ -396,9 +396,17 @@ class MainActivity : android.app.Activity() {
         })
         layout.addView(TextView(this).apply {
             text = "Your information is kept on this phone in a folder named ptos-data.\n\n" +
-                "Already use PTOS through Termux on this phone? Choose “Open existing PTOS workspace” to use the same folder in both apps. Do not run PTOS in Termux and PTOS Android at the same time.\n\n" +
-                "Before opening, PTOS checks a backup in a separate folder named ptos-backups.\n\n" +
-                "Android asks you to grant “All files access”. This lets PTOS read and write files across shared phone storage, not just its own folders. Grant this permission only if you trust the app."
+                "GETTING STARTED\n" +
+                "1. New to PTOS? Choose “Create a new PTOS workspace” and follow the steps to create a username and password.\n" +
+                "2. Already have PTOS data in Termux? Choose “Open existing PTOS workspace” and sign in with its credentials.\n" +
+                "3. If Android asks for file access, allow it in the settings screen and return to PTOS.\n" +
+                "4. Wait for the backup check before using your workspace.\n\n" +
+                "USING PTOS WITH TERMUX\n" +
+                "Both apps can use the same ptos-data folder. Never run PTOS in Termux and PTOS Android at the same time.\n\n" +
+                "BACKUPS\n" +
+                "PTOS checks its separate ptos-backups folder before opening. Keep an additional copy of important data somewhere safe.\n\n" +
+                "ABOUT FILE ACCESS\n" +
+                "Android's “All files access” permission allows PTOS to read and write files across shared phone storage, not just its own folders. Grant it only if you trust the app."
             textSize = 16f
             setPadding(0, 20, 0, 24)
         })
@@ -427,10 +435,12 @@ class MainActivity : android.app.Activity() {
                 setOnClickListener { backupSharedWorkspaceNow() }
             })
         }
-        layout.addView(Button(this).apply {
-            text = "Allow PTOS file access"
-            setOnClickListener { requestStorageAccess() }
-        })
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            layout.addView(Button(this).apply {
+                text = "Allow PTOS file access"
+                setOnClickListener { requestStorageAccess() }
+            })
+        }
         setContentView(ScrollView(this).apply {
             isFillViewport = true
             addView(layout)
