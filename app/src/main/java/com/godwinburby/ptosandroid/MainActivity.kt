@@ -64,7 +64,6 @@ class MainActivity : android.app.Activity() {
     @Volatile private var activePort = 0
     private var activeWorkspacePath = ""
     private var consecutiveHealthFailures = 0
-    private var recoveryAttempts = 0
     private var pythonModule: PyObject? = null
     @Volatile private var authCheckInProgress = false
     @Volatile private var authSetupDialogShowing = false
@@ -80,7 +79,6 @@ class MainActivity : android.app.Activity() {
                 try {
                     if (isServerHealthy(activePort)) {
                         consecutiveHealthFailures = 0
-                        recoveryAttempts = 0
                     } else {
                         consecutiveHealthFailures += 1
                         if (consecutiveHealthFailures >= 2) recoverFlaskServer()
@@ -900,7 +898,7 @@ class MainActivity : android.app.Activity() {
                 if (!Python.isStarted()) Python.start(AndroidPlatform(this))
                 val module = Python.getInstance().getModule("ptos_android_server")
                 pythonModule = module
-                val port = module.callAttr("start_server", workspacePath).toInt()
+                val port = startAndVerifyFlaskServer(module, workspacePath)
                 // Schedule reminders using PTOS's own parser/config. Android owns delivery
                 // after this point, even when the Activity and Flask server are stopped.
                 ReminderSyncCoordinator.sync(this@MainActivity, workspacePath)
@@ -908,7 +906,6 @@ class MainActivity : android.app.Activity() {
                 activePort = port
                 activeWorkspacePath = workspacePath
                 consecutiveHealthFailures = 0
-                recoveryAttempts = 0
                 runOnUiThread {
                     val view = WebView(this).apply {
                         settings.javaScriptEnabled = true
@@ -1274,46 +1271,63 @@ class MainActivity : android.app.Activity() {
         }
     }
 
-    // Runs on the background executor. Flask is restarted only while this
-    // Activity is alive; Android process death is handled on the next app launch.
-    private fun recoverFlaskServer() {
-        if (!serverStarted || recoveryAttempts >= 3) {
-            if (recoveryAttempts >= 3) {
-                serverStarted = false
-                runOnUiThread {
-                    showErrorScreen(
-                        "PTOS server did not recover after three attempts. " +
-                        "Your data folder has not been changed by this recovery process. " +
-                        "Return to the startup screen and open the shared workspace again."
-                    )
-                }
-            }
-            return
+    // Wait for the loopback endpoint to become responsive before exposing it to WebView.
+    // A newly started Werkzeug thread may need a short moment before it accepts requests.
+    private fun waitForServerHealthy(port: Int): Boolean {
+        repeat(10) {
+            if (isServerHealthy(port)) return true
+            Thread.sleep(300L)
         }
+        return false
+    }
 
-        recoveryAttempts += 1
+    // Startup and recovery share the same bounded retry path. Every failed attempt
+    // is stopped before retrying; no workspace files are reset, migrated or recreated.
+    private fun startAndVerifyFlaskServer(module: PyObject, workspacePath: String): Int {
+        var lastFailure: Throwable? = null
+        for (attempt in 1..3) {
+            try {
+                val port = module.callAttr("start_server", workspacePath).toInt()
+                if (waitForServerHealthy(port)) return port
+                throw IllegalStateException(
+                    "Flask did not answer its health endpoint on loopback port $port."
+                )
+            } catch (error: Throwable) {
+                lastFailure = error
+                try {
+                    module.callAttr("stop_server")
+                } catch (stopError: Throwable) {
+                    error.addSuppressed(stopError)
+                }
+                if (attempt < 3) Thread.sleep(500L * attempt)
+            }
+        }
+        throw IllegalStateException(
+            "PTOS Flask server did not become healthy after three attempts.",
+            lastFailure
+        )
+    }
+
+    // Runs on the background executor. Android process death is handled by a fresh
+    // Activity launch, which starts a new Python runtime and verifies Flask again.
+    private fun recoverFlaskServer() {
+        if (!serverStarted) return
         try {
             val module = pythonModule ?: throw IllegalStateException("PTOS Python runtime is unavailable.")
-            module.callAttr("stop_server")
-            Thread.sleep(500L)
-            val newPort = module.callAttr("start_server", activeWorkspacePath).toInt()
-            if (!isServerHealthy(newPort)) {
-                throw IllegalStateException("Flask restarted but its health endpoint did not respond.")
-            }
+            val newPort = startAndVerifyFlaskServer(module, activeWorkspacePath)
             activePort = newPort
             consecutiveHealthFailures = 0
-            recoveryAttempts = 0
             runOnUiThread {
                 webView?.loadUrl("http://127.0.0.1:$newPort/")
                 Toast.makeText(this, "PTOS connection recovered.", Toast.LENGTH_SHORT).show()
             }
         } catch (error: Throwable) {
-            if (recoveryAttempts >= 3) {
-                serverStarted = false
-                val details = "PTOS server recovery failed after three attempts.\n\n" +
-                    error.toString() + "\n\n" + error.stackTraceToString()
-                runOnUiThread { showErrorScreen(details) }
-            }
+            serverStarted = false
+            val details = "PTOS server recovery failed after three attempts.\n\n" +
+                error.toString() + "\n\n" + error.stackTraceToString() +
+                "\n\nYour shared PTOS workspace was not recreated or migrated. " +
+                "Return to the workspace screen and try opening it again."
+            runOnUiThread { showErrorScreen(details) }
         }
     }
 
