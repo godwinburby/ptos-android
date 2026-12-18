@@ -1,4 +1,4 @@
-name: Android - CI and Main Build
+name: Android - Build and Release
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android-build:
@@ -89,6 +89,27 @@ jobs:
           PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
         run: gradle :app:assembleDebug
 
+      - name: Determine next version from latest published release
+        if: github.ref == 'refs/heads/main'
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          LATEST_TAG="$(gh release list --limit 100 --json tagName,isLatest --jq '[.[] | select(.isLatest)][0].tagName')"
+          if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "null" ]; then
+            echo "Could not determine the latest published release tag" >&2
+            exit 1
+          fi
+          VERSION="${LATEST_TAG#ptos-android-v}"
+          IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+          PATCH=$((PATCH + 1))
+          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
+          VERSION_CODE=$((PATCH + 13))
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Next PTOS Android version: v$VERSION_NAME (versionCode $VERSION_CODE)"
+
       - name: Build signed release APK on main
         if: github.ref == 'refs/heads/main'
         env:
@@ -96,7 +117,7 @@ jobs:
           PTOS_KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
           PTOS_KEY_ALIAS: ${{ secrets.PTOS_ANDROID_KEY_ALIAS }}
           PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
-        run: gradle :app:assembleRelease
+        run: gradle :app:assembleRelease -PptosVersionName="${{ steps.version.outputs.version_name }}" -PptosVersionCode="${{ steps.version.outputs.version_code }}"
 
       - name: Prepare signed release APK and checksum
         if: github.ref == 'refs/heads/main'
@@ -114,6 +135,32 @@ jobs:
             PTOS-Android.apk.sha256
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish signed APK as latest GitHub Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          TAG="ptos-android-v${VERSION_NAME}"
+          cat > release-notes.md <<EOF
+          PTOS Android v${VERSION_NAME} — signed beta build for trusted testers.
+
+          - Android 11 (API 30) or newer.
+          - Install the APK directly; no ZIP extraction is required.
+          - This is a sideloaded beta, not a Play Store release.
+          - Each tester should configure and use their own PTOS workspace. Do not share a live data folder between unrelated users.
+          - Keep a separate backup of any important PTOS data.
+
+          Source commit: ${COMMIT_SHA}
+          EOF
+          gh release create "$TAG" PTOS-Android.apk PTOS-Android.apk.sha256 \
+            --title "PTOS Android v${VERSION_NAME}" \
+            --notes-file release-notes.md \
+            --latest
+          echo "Published PTOS Android v${VERSION_NAME}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload debug APK for pull-request testing
         if: github.event_name == 'pull_request'
