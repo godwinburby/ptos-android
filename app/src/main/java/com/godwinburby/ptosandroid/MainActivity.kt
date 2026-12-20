@@ -719,7 +719,7 @@ class MainActivity : android.app.Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 8, 48, 0)
             addView(usernameInput)
-            addView(passwordInput)
+            addPasswordField(this, passwordInput)
             addView(confirmInput)
         }
         val dialog = AlertDialog.Builder(this)
@@ -1022,7 +1022,7 @@ class MainActivity : android.app.Activity() {
                                         orientation = LinearLayout.VERTICAL
                                         setPadding(48, 8, 48, 0)
                                         addView(usernameInput)
-                                        addView(passwordInput)
+                                        addPasswordField(this, passwordInput)
                                     }
                                     val dialog = AlertDialog.Builder(this@MainActivity)
                                         .setTitle("PTOS sign in")
