@@ -1203,14 +1203,53 @@ class MainActivity : android.app.Activity() {
                                 view: WebView, url: String, message: String, defaultValue: String,
                                 result: android.webkit.JsPromptResult
                             ): Boolean {
-                                val input = EditText(this@MainActivity).apply { setText(defaultValue) }
-                                AlertDialog.Builder(this@MainActivity)
+                                // Keep the WebView prompt result alive until the user makes
+                                // an explicit choice. Set the button listener after show() so
+                                // Android does not dismiss the dialog before confirmation.
+                                val completed = AtomicBoolean(false)
+                                val input = EditText(this@MainActivity).apply {
+                                    setText(defaultValue)
+                                    setSelection(text.length)
+                                    setSingleLine(true)
+                                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                                    imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                                    requestFocus()
+                                }
+                                val dialog = AlertDialog.Builder(this@MainActivity)
                                     .setMessage(message)
                                     .setView(input)
-                                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text.toString()) }
-                                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
-                                    .setOnCancelListener { result.cancel() }
-                                    .show()
+                                    .setPositiveButton(android.R.string.ok, null)
+                                    .setNegativeButton(android.R.string.cancel, null)
+                                    .create()
+
+                                dialog.setOnShowListener {
+                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                        if (completed.compareAndSet(false, true)) {
+                                            val value = input.text?.toString().orEmpty()
+                                            android.util.Log.d(
+                                                "PTOSFavorites",
+                                                "JavaScript prompt confirmed for ${Uri.parse(url).path}; characters=${value.length}"
+                                            )
+                                            result.confirm(value)
+                                        }
+                                        dialog.dismiss()
+                                    }
+                                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+                                        if (completed.compareAndSet(false, true)) {
+                                            android.util.Log.d("PTOSFavorites", "JavaScript prompt cancelled")
+                                            result.cancel()
+                                        }
+                                        dialog.dismiss()
+                                    }
+                                    dialog.window?.setSoftInputMode(
+                                        WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                                    )
+                                    input.post { input.requestFocus() }
+                                }
+                                dialog.setOnCancelListener {
+                                    if (completed.compareAndSet(false, true)) result.cancel()
+                                }
+                                dialog.show()
                                 return true
                             }
 
