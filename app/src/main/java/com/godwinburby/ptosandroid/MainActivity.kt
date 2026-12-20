@@ -197,8 +197,7 @@ class MainActivity : android.app.Activity() {
         val scale = appPrefs.getString(uiScaleMirrorKey, null)?.takeIf { it == "1.15" || it == "1.3" || it == "1.5" }
         val token = UUID.randomUUID().toString()
         uiBridgeToken = token
-        val themeJson = theme?.let { JSONObject.quote(it) } ?: "null"
-        val scaleJson = scale?.let { JSONObject.quote(it) } ?: "null"
+        val themeJson = theme?.let { JSONObject.quote(it) } ?: "null"        val scaleJson = scale?.let { JSONObject.quote(it) } ?: "null"
         val targetUrl = "http://127.0.0.1:$port/"
 
         view.addJavascriptInterface(UiPreferenceBridge(token), "PTOSNativePrefs")
@@ -397,8 +396,7 @@ class MainActivity : android.app.Activity() {
         }
         if (sharedWorkspaceState() != "valid") {
             showStartupScreen()
-            Toast.makeText(this, "The shared PTOS workspace is no longer valid. Nothing was changed.", Toast.LENGTH_LONG).show()
-            return
+            Toast.makeText(this, "The shared PTOS workspace is no longer valid. Nothing was changed.", Toast.LENGTH_LONG).show()            return
         }
         ensureWorkspaceAuthentication(sourceWorkspace.absolutePath)
     }
@@ -418,7 +416,7 @@ class MainActivity : android.app.Activity() {
         when {
             !storageGranted -> {
                 heading = "Welcome to PTOS"
-                message = "PTOS stores your workspace in shared phone storage so the same data can be used by PTOS on Android and Termux.\n\n" +
+                message = "PTOS keeps your workspace in a shared folder on your phone. This makes it accessible to compatible file-management and cloud-storage apps, so you can manage or back up your files outside PTOS.\n\n" +
                     "First, grant PTOS “All files access”. Android will open the app's storage-access settings. After granting access, return to PTOS and this screen will update automatically.\n\n" +
                     "Shared workspace: /storage/emulated/0/ptos-data"
                 primaryAction = "Grant storage access"
@@ -426,7 +424,7 @@ class MainActivity : android.app.Activity() {
             workspaceState == "valid" -> {
                 heading = "Welcome back to PTOS"
                 message = "An existing PTOS workspace was found in shared storage. Open it using your existing PTOS credentials.\n\n" +
-                    "Android and Termux use the same live workspace. Do not run both at the same time.\n\n" +
+                    "Your PTOS workspace is stored in shared phone storage. Compatible file-management and cloud-storage apps can access it if you choose to grant them permission. Avoid opening the same workspace in another PTOS instance at the same time.\n\n" +
                     "Workspace: /storage/emulated/0/ptos-data\n\n" +
                     "PTOS keeps backups separately in /storage/emulated/0/ptos-backups. Keep another copy of important data somewhere safe."
                 primaryAction = "Open existing workspace"
@@ -597,8 +595,7 @@ class MainActivity : android.app.Activity() {
         dialog.show()
     }
 
-    private fun createNewWorkspace(withDemoData: Boolean, username: String, password: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+    private fun createNewWorkspace(withDemoData: Boolean, username: String, password: String) {        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
             Toast.makeText(this, "Grant shared-storage access before setting up PTOS.", Toast.LENGTH_LONG).show()
             requestStorageAccess()
             return
@@ -797,8 +794,7 @@ class MainActivity : android.app.Activity() {
         }
     }
 
-    private fun copyWorkspaceSafely(source: File, target: File): Pair<Int, String> {
-        if (!source.isDirectory) {
+    private fun copyWorkspaceSafely(source: File, target: File): Pair<Int, String> {        if (!source.isDirectory) {
             throw IllegalStateException("Source folder not found: ${source.absolutePath}")
         }
         if (!File(source, "config/config.toml").isFile ||
@@ -998,403 +994,3 @@ class MainActivity : android.app.Activity() {
                                         .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
                                         .setOnCancelListener { handler.cancel() }
                                         .create()
-                                    dialog.setOnShowListener {
-                                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                                            val username = usernameInput.text.toString()
-                                            val password = passwordInput.text.toString()
-                                            if (username.isBlank() || password.isBlank()) {
-                                                Toast.makeText(this@MainActivity, "Enter both username and password.", Toast.LENGTH_SHORT).show()
-                                            } else {
-                                                authDb.setHttpAuthUsernamePassword(authHost, realm, username, password)
-                                                webAuthUsername = username
-                                                webAuthPassword = password
-                                                handler.proceed(username, password)
-                                                dialog.dismiss()
-                                            }
-                                        }
-                                    }
-                                    dialog.show()
-                                }
-                            }
-
-                            override fun onPageFinished(view: WebView, url: String) {
-                                super.onPageFinished(view, url)
-                                val token = uiBridgeToken ?: return
-                                if (!url.startsWith("http://127.0.0.1:$port/")) return
-                                val hook = """
-                                    (function () {
-                                        if (window.__ptosPrefsBridgeInstalled) return;
-                                        window.__ptosPrefsBridgeInstalled = true;
-                                        var token = ${JSONObject.quote(token)};
-                                        var storage = window.localStorage;
-                                        try {
-                                            var currentTheme = storage.getItem("ptos-theme");
-                                            if (currentTheme === "dark" || currentTheme === "light" || currentTheme === "auto") {
-                                                window.PTOSNativePrefs.setPreference("ptos-theme", currentTheme, token);
-                                            } else {
-                                                window.PTOSNativePrefs.removePreference("ptos-theme", token);
-                                            }
-                                        } catch (e) {}
-                                        var proto = Storage.prototype;
-                                        var originalSet = proto.setItem;
-                                        var originalRemove = proto.removeItem;
-                                        proto.setItem = function (key, value) {
-                                            originalSet.call(this, key, value);
-                                            if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
-                                                try { window.PTOSNativePrefs.setPreference(key, String(value), token); } catch (e) {}
-                                            }
-                                        };
-                                        proto.removeItem = function (key) {
-                                            originalRemove.call(this, key);
-                                            if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
-                                                try { window.PTOSNativePrefs.removePreference(key, token); } catch (e) {}
-                                            }
-                                        };
-                                    })();
-                                """.trimIndent()
-                                view.evaluateJavascript(hook, null)
-                                // Refresh native alarms immediately after a successful PTOS Todo mutation.
-                                // The API response has completed, so the file write/lock has already finished.
-                                val todoReminderHook = """
-                                    (function () {
-                                        if (window.__ptosTodoReminderHookInstalled) return;
-                                        window.__ptosTodoReminderHookInstalled = true;
-                                        var token = ${JSONObject.quote(token)};
-                                        var endpoints = {
-                                            "/todo/add": true,
-                                            "/todo/complete": true,
-                                            "/todo/undo": true,
-                                            "/todo/delete": true,
-                                            "/todo/edit": true,
-                                            "/todo/bulk-edit": true,
-                                            "/todo/delete-done": true,
-                                            "/todo/edit-done": true
-                                        };
-                                        function isTodoMutation(url, method) {
-                                            if (String(method || "GET").toUpperCase() !== "POST") return false;
-                                            try {
-                                                return !!endpoints[new URL(url, window.location.href).pathname];
-                                            } catch (e) {
-                                                return false;
-                                            }
-                                        }
-                                        function notifyNative() {
-                                            try {
-                                                window.PTOSNativeReminders.refreshAfterTodoMutation(token);
-                                            } catch (e) {}
-                                        }
-                                        function notifyIfSuccessful(response) {
-                                            if (!response || !response.ok) return;
-                                            response.clone().json().then(function (data) {
-                                                if (data && data.ok === true) notifyNative();
-                                            }).catch(function () {});
-                                        }
-
-                                        if (window.fetch) {
-                                            var originalFetch = window.fetch;
-                                            window.fetch = function (input, init) {
-                                                var method = (init && init.method) || (input && input.method) || "GET";
-                                                var url = typeof input === "string" ? input : (input && input.url);
-                                                var shouldSync = isTodoMutation(url, method);
-                                                var request = originalFetch.apply(this, arguments);
-                                                if (!shouldSync) return request;
-                                                return request.then(function (response) {
-                                                    notifyIfSuccessful(response);
-                                                    return response;
-                                                });
-                                            };
-                                        }
-                                    })();
-                                """.trimIndent()
-                                view.evaluateJavascript(todoReminderHook, null)
-                                val blobDownloadHook = """
-                                    (function () {
-                                        if (window.__ptosBlobDownloadHook) return;
-                                        window.__ptosBlobDownloadHook = true;
-                                        var token = ${JSONObject.quote(token)};
-                                        document.addEventListener("click", function (event) {
-                                            var link = event.target && event.target.closest
-                                                ? event.target.closest("a[download]") : null;
-                                            if (!link || !link.href || !link.href.startsWith("blob:")) return;
-                                            event.preventDefault();
-                                            var name = link.getAttribute("download") || "ptos-export";
-                                            fetch(link.href).then(function (response) { return response.blob(); })
-                                                .then(function (blob) {
-                                                    var reader = new FileReader();
-                                                    reader.onloadend = function () {
-                                                        var payload = String(reader.result || "").split(",")[1] || "";
-                                                        window.PTOSNativeDownloads.saveBlob(
-                                                            payload, name, blob.type || "application/octet-stream", token
-                                                        );
-                                                    };
-                                                    reader.readAsDataURL(blob);
-                                                }).catch(function () {});
-                                        }, true);
-                                    })();
-                                """.trimIndent()
-                                view.evaluateJavascript(blobDownloadHook, null)
-                            }
-                        }
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onJsAlert(view: WebView, url: String, message: String, result: android.webkit.JsResult): Boolean {
-                                AlertDialog.Builder(this@MainActivity)
-                                    .setMessage(message)
-                                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
-                                    .setOnCancelListener { result.cancel() }
-                                    .show()
-                                return true
-                            }
-
-                            override fun onJsConfirm(view: WebView, url: String, message: String, result: android.webkit.JsResult): Boolean {
-                                AlertDialog.Builder(this@MainActivity)
-                                    .setMessage(message)
-                                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
-                                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
-                                    .setOnCancelListener { result.cancel() }
-                                    .show()
-                                return true
-                            }
-
-                            override fun onJsPrompt(
-                                view: WebView, url: String, message: String, defaultValue: String,
-                                result: android.webkit.JsPromptResult
-                            ): Boolean {
-                                val input = EditText(this@MainActivity).apply { setText(defaultValue) }
-                                AlertDialog.Builder(this@MainActivity)
-                                    .setMessage(message)
-                                    .setView(input)
-                                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text.toString()) }
-                                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
-                                    .setOnCancelListener { result.cancel() }
-                                    .show()
-                                return true
-                            }
-
-                            override fun onShowFileChooser(
-                                webView: WebView,
-                                filePathCallback: ValueCallback<Array<Uri>>,
-                                fileChooserParams: WebChromeClient.FileChooserParams
-                            ): Boolean {
-                                fileChooserCallback?.onReceiveValue(null)
-                                fileChooserCallback = filePathCallback
-                                return try {
-                                    startActivityForResult(fileChooserParams.createIntent(), fileChooserRequestCode)
-                                    true
-                                } catch (_: Exception) {
-                                    fileChooserCallback?.onReceiveValue(null)
-                                    fileChooserCallback = null
-                                    false
-                                }
-                            }
-                        }
-
-                        setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, _ ->
-                            enqueueDownload(downloadUrl, userAgent, contentDisposition, mimeType)
-                        }
-                        loadPreferenceBootstrap(this, port)
-                    }
-                    webView = view
-                    // Apply the status-bar inset to a native parent container.
-                    // The WebView itself may consume window insets, so handle them
-                    // at the content root on Android 15+.
-                    val contentRoot = FrameLayout(this).apply {
-                        setOnApplyWindowInsetsListener { root, insets ->
-                            val topInset = insets.getInsets(WindowInsets.Type.statusBars()).top
-                            val navigationBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
-                            val keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
-                            root.setPadding(0, topInset, 0, keyboardBottom)
-                            insets
-                        }
-                        addView(
-                            view,
-                            FrameLayout.LayoutParams(
-                                FrameLayout.LayoutParams.MATCH_PARENT,
-                                FrameLayout.LayoutParams.MATCH_PARENT
-                            )
-                        )
-                    }
-                    systemBarsRoot = contentRoot
-                    setContentView(contentRoot)
-                    applySystemBarTheme()
-                    contentRoot.requestApplyInsets()
-                    monitorHandler.removeCallbacks(healthMonitor)
-                    monitorHandler.postDelayed(healthMonitor, 8000)
-                }
-            } catch (error: Throwable) {
-                serverStarted = false
-                val details = "PTOS Android startup failed\n\n" + error.toString() + "\n\n" + error.stackTraceToString()
-                runOnUiThread { showErrorScreen(details) }
-            }
-        }
-    }
-
-    private fun enqueueDownload(url: String, userAgent: String, contentDisposition: String?, mimeType: String?) {
-        try {
-            val uri = Uri.parse(url)
-            if (uri.scheme != "http" && uri.scheme != "https") {
-                Toast.makeText(this, "This download link is not supported.", Toast.LENGTH_LONG).show()
-                return
-            }
-            val filename = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            // PTOS credentials and session cookies belong only to this app's
-            // loopback Flask server. Never forward them to an external URL.
-            val isLocalPtosOrigin =
-                uri.host == "127.0.0.1" && uri.port == activePort && activePort > 0
-            val request = DownloadManager.Request(uri).apply {
-                setTitle(filename)
-                setDescription("Downloading from PTOS")
-                setMimeType(mimeType ?: "application/octet-stream")
-                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
-                if (userAgent.isNotBlank()) addRequestHeader("User-Agent", userAgent)
-                if (isLocalPtosOrigin) {
-                    CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }?.let {
-                        addRequestHeader("Cookie", it)
-                    }
-                    val username = webAuthUsername
-                    val password = webAuthPassword
-                    if (!username.isNullOrBlank() && password != null) {
-                        val credentials = Base64.encodeToString(
-                            "$username:$password".toByteArray(Charsets.UTF_8), Base64.NO_WRAP
-                        )
-                        addRequestHeader("Authorization", "Basic $credentials")
-                    }
-                }
-            }
-            val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-            manager.enqueue(request)
-            Toast.makeText(this, "Downloading $filename to Downloads.", Toast.LENGTH_LONG).show()
-        } catch (error: Exception) {
-            Toast.makeText(this, "Download could not start: ${error.message}", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != fileChooserRequestCode) return
-        val callback = fileChooserCallback ?: return
-        fileChooserCallback = null
-        val results = if (resultCode == RESULT_OK && data != null) {
-            val clip = data.clipData
-            when {
-                clip != null -> Array(clip.itemCount) { index -> clip.getItemAt(index).uri }
-                data.data != null -> arrayOf(data.data!!)
-                else -> null
-            }
-        } else null
-        callback.onReceiveValue(results)
-    }
-
-    @Suppress("DEPRECATION")
-    override fun onBackPressed() {
-        val current = webView
-        if (current != null && current.canGoBack()) {
-            current.goBack()
-            return
-        }
-        super.onBackPressed()
-    }
-
-    private fun isServerHealthy(port: Int): Boolean {
-        if (port <= 0) return false
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = (URL("http://127.0.0.1:$port/android/health").openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 2000
-                readTimeout = 2000
-                useCaches = false
-            }
-            // PTOS Basic Auth protects this endpoint too. HTTP 401 means
-            // Flask is responding normally and is waiting for credentials.
-            connection.responseCode == 200 || connection.responseCode == 401
-        } catch (_: Exception) {
-            false
-        } finally {
-            connection?.disconnect()
-        }
-    }
-
-    // Wait for the loopback endpoint to become responsive before exposing it to WebView.
-    // A newly started Werkzeug thread may need a short moment before it accepts requests.
-    private fun waitForServerHealthy(port: Int): Boolean {
-        repeat(10) {
-            if (isServerHealthy(port)) return true
-            Thread.sleep(300L)
-        }
-        return false
-    }
-
-    // Startup and recovery share the same bounded retry path. Every failed attempt
-    // is stopped before retrying; no workspace files are reset, migrated or recreated.
-    private fun startAndVerifyFlaskServer(module: PyObject, workspacePath: String): Int {
-        var lastFailure: Throwable? = null
-        for (attempt in 1..3) {
-            try {
-                val port = module.callAttr("start_server", workspacePath).toInt()
-                if (waitForServerHealthy(port)) return port
-                throw IllegalStateException(
-                    "Flask did not answer its health endpoint on loopback port $port."
-                )
-            } catch (error: Throwable) {
-                lastFailure = error
-                try {
-                    module.callAttr("stop_server")
-                } catch (stopError: Throwable) {
-                    error.addSuppressed(stopError)
-                }
-                if (attempt < 3) Thread.sleep(500L * attempt)
-            }
-        }
-        throw IllegalStateException(
-            "PTOS Flask server did not become healthy after three attempts.",
-            lastFailure
-        )
-    }
-
-    // Runs on the background executor. Android process death is handled by a fresh
-    // Activity launch, which starts a new Python runtime and verifies Flask again.
-    private fun recoverFlaskServer() {
-        if (!serverStarted) return
-        try {
-            val module = pythonModule ?: throw IllegalStateException("PTOS Python runtime is unavailable.")
-            val newPort = startAndVerifyFlaskServer(module, activeWorkspacePath)
-            activePort = newPort
-            consecutiveHealthFailures = 0
-            runOnUiThread {
-                webView?.loadUrl("http://127.0.0.1:$newPort/")
-                Toast.makeText(this, "PTOS connection recovered.", Toast.LENGTH_SHORT).show()
-            }
-        } catch (error: Throwable) {
-            serverStarted = false
-            val details = "PTOS server recovery failed after three attempts.\n\n" +
-                error.toString() + "\n\n" + error.stackTraceToString() +
-                "\n\nYour shared PTOS workspace was not recreated or migrated. " +
-                "Return to the workspace screen and try opening it again."
-            runOnUiThread { showErrorScreen(details) }
-        }
-    }
-
-    override fun onPause() {
-        captureUiPreferences()
-        super.onPause()
-    }
-
-    override fun onStop() {
-        captureUiPreferences()
-        super.onStop()
-    }
-
-    override fun onDestroy() {
-        captureUiPreferences()
-        serverStarted = false
-        monitorHandler.removeCallbacks(healthMonitor)
-        fileChooserCallback?.onReceiveValue(null)
-        fileChooserCallback = null
-        webView?.destroy()
-        try { pythonModule?.callAttr("stop_server") } catch (_: Exception) { }
-        executor.shutdown()
-        super.onDestroy()
-    }
-}
