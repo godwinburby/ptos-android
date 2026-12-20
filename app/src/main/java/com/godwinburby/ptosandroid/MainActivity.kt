@@ -366,21 +366,41 @@ class MainActivity : android.app.Activity() {
 
     private fun openSavedWorkspaceOrShowSetup() {
         if (serverStarted || isFinishing || isDestroyed) return
-        val path = appPrefs.getString("workspace_path", sourceWorkspace.absolutePath) ?: sourceWorkspace.absolutePath
-        val folder = File(path)
-        val valid = folder.isDirectory &&
-            File(folder, "config/config.toml").isFile &&
-            File(folder, "records").isDirectory &&
-            File(folder, "notes").isDirectory
-        if (!valid) {
+        // Always enter through the same permission/workspace wizard. Never
+        // authenticate or start Flask before the shared workspace is inspected.
+        showStartupScreen()
+    }
+
+    private fun hasSharedStorageAccess(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+    }
+
+    // "missing" includes an absent or empty folder; "invalid" means that
+    // something exists there but it is not a complete PTOS workspace.
+    private fun sharedWorkspaceState(): String {
+        if (!sourceWorkspace.exists()) return "missing"
+        if (sourceWorkspace.isDirectory && sourceWorkspace.listFiles()?.isEmpty() == true) return "missing"
+        val valid = sourceWorkspace.isDirectory &&
+            File(sourceWorkspace, "config/config.toml").isFile &&
+            File(sourceWorkspace, "records").isDirectory &&
+            File(sourceWorkspace, "notes").isDirectory
+        return if (valid) "valid" else "invalid"
+    }
+
+    private fun openExistingWorkspace() {
+        // Revalidate immediately before authentication in case the folder
+        // changed after the startup screen was rendered.
+        if (!hasSharedStorageAccess()) {
             showStartupScreen()
+            requestStorageAccess()
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+        if (sharedWorkspaceState() != "valid") {
             showStartupScreen()
+            Toast.makeText(this, "The shared PTOS workspace is no longer valid. Nothing was changed.", Toast.LENGTH_LONG).show()
             return
         }
-        ensureWorkspaceAuthentication(path)
+        ensureWorkspaceAuthentication(sourceWorkspace.absolutePath)
     }
 
     private fun showStartupScreen() {
@@ -389,6 +409,44 @@ class MainActivity : android.app.Activity() {
         val screenBackground = if (darkMode) Color.rgb(16, 18, 24) else Color.WHITE
         val primaryText = if (darkMode) Color.WHITE else Color.rgb(25, 25, 25)
         val secondaryText = if (darkMode) Color.rgb(220, 220, 220) else Color.rgb(55, 55, 55)
+        val storageGranted = hasSharedStorageAccess()
+        val workspaceState = if (storageGranted) sharedWorkspaceState() else "unknown"
+
+        val heading: String
+        val message: String
+        val primaryAction: String
+        when {
+            !storageGranted -> {
+                heading = "Welcome to PTOS"
+                message = "PTOS keeps your workspace in a shared folder on your phone. This makes it accessible to compatible file-management and cloud-storage apps, so you can manage or back up your files outside PTOS.\n\n" +
+                    "First, grant PTOS “All files access”. Android will open the app's storage-access settings. After granting access, return to PTOS and this screen will update automatically.\n\n" +
+                    "Shared workspace: /storage/emulated/0/ptos-data"
+                primaryAction = "Grant storage access"
+            }
+            workspaceState == "valid" -> {
+                heading = "Welcome back to PTOS"
+                message = "An existing PTOS workspace was found in shared storage. Open it using your existing PTOS credentials.\n\n" +
+                    "Your PTOS workspace is stored in shared phone storage. Compatible file-management and cloud-storage apps can access it if you choose to grant them permission. Avoid opening the same workspace in another PTOS instance at the same time.\n\n" +
+                    "Workspace: /storage/emulated/0/ptos-data\n\n" +
+                    "PTOS keeps backups separately in /storage/emulated/0/ptos-backups. Keep another copy of important data somewhere safe."
+                primaryAction = "Open existing workspace"
+            }
+            workspaceState == "missing" -> {
+                heading = "Welcome to PTOS"
+                message = "No existing PTOS workspace was found in shared storage. You can create a new workspace here.\n\n" +
+                    "You can start with sample data or create a blank workspace. PTOS will set up sign-in and verify the initial backup before opening.\n\n" +
+                    "Workspace: /storage/emulated/0/ptos-data"
+                primaryAction = "Create a new PTOS workspace"
+            }
+            else -> {
+                heading = "Workspace needs attention"
+                message = "The shared ptos-data folder exists, but it does not have the structure of a complete PTOS workspace.\n\n" +
+                    "PTOS has not modified this folder. To protect your data, it will not treat an incomplete folder as a new workspace or overwrite it.\n\n" +
+                    "Check the folder and its contents before trying again. Expected items include config/config.toml, records/ and notes/.\n\n" +
+                    "Location: /storage/emulated/0/ptos-data"
+                primaryAction = "Refresh workspace status"
+            }
+        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -396,7 +454,7 @@ class MainActivity : android.app.Activity() {
             setOnApplyWindowInsetsListener { view, insets ->
                 val topInset = insets.getInsets(WindowInsets.Type.statusBars()).top
                 val bottomInset = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
-                view.setPadding(32, topInset + 16, 32, bottomInset + 12)
+                view.setPadding(32, topInset + 16, 32, bottomInset + 32)
                 insets
             }
         }
@@ -405,16 +463,12 @@ class MainActivity : android.app.Activity() {
             setPadding(8, 8, 8, 16)
         }
         instructions.addView(TextView(this).apply {
-            text = "Welcome to PTOS"
+            text = heading
             textSize = 26f
             setTextColor(primaryText)
         })
         instructions.addView(TextView(this).apply {
-            text = "Your information is stored on this phone in a folder named ptos-data.\n\n" +
-                "NEW TO PTOS? Choose “Create a new PTOS workspace” and follow the steps to set a username and password.\n\n" +
-                "ALREADY USE PTOS IN TERMUX? Choose “Open existing PTOS workspace” and sign in with your existing credentials. Both apps use the same folder, so never run them at the same time.\n\n" +
-                "BACKUPS: PTOS checks a separate ptos-backups folder before opening. Keep another copy of important data somewhere safe.\n\n" +
-                "FILE ACCESS: Android will ask you to allow “All files access”. This lets PTOS read and write files in shared phone storage. Grant it only if you trust this app."
+            text = message
             textSize = 16f
             setTextColor(secondaryText)
             setPadding(0, 16, 0, 8)
@@ -431,29 +485,21 @@ class MainActivity : android.app.Activity() {
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 8, 0, 0)
+            setPadding(0, 8, 0, 32)
             setBackgroundColor(screenBackground)
         }
         actions.addView(Button(this).apply {
-            text = "Create a new PTOS workspace"
-            setOnClickListener { showFirstRunSetupChoices() }
-        })
-        actions.addView(Button(this).apply {
-            text = "Open existing PTOS workspace"
+            text = primaryAction
             setOnClickListener {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-                    Toast.makeText(this@MainActivity, "Allow PTOS file access in Android settings, then return here.", Toast.LENGTH_LONG).show()
-                    requestStorageAccess()
-                } else {
-                    ensureWorkspaceAuthentication(sourceWorkspace.absolutePath)
+                when {
+                    !hasSharedStorageAccess() -> requestStorageAccess()
+                    workspaceState == "valid" -> openExistingWorkspace()
+                    workspaceState == "missing" -> showFirstRunSetupChoices()
+                    else -> showStartupScreen()
                 }
             }
         })
-        val hasSharedWorkspace = sourceWorkspace.isDirectory &&
-            File(sourceWorkspace, "config/config.toml").isFile &&
-            File(sourceWorkspace, "records").isDirectory &&
-            File(sourceWorkspace, "notes").isDirectory
-        if (hasSharedWorkspace) {
+        if (storageGranted && workspaceState == "valid") {
             actions.addView(Button(this).apply {
                 text = "Back up existing workspace"
                 setOnClickListener { backupSharedWorkspaceNow() }
@@ -597,8 +643,7 @@ class MainActivity : android.app.Activity() {
         if (serverStarted || authCheckInProgress || authSetupDialogShowing || isFinishing || isDestroyed) return
         authCheckInProgress = true
         executor.execute {
-            try {
-                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+            try {                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
                 val module = Python.getInstance().getModule("ptos_android_server")
                 val status = module.callAttr("get_auth_status", workspacePath).toString()
                 runOnUiThread {
