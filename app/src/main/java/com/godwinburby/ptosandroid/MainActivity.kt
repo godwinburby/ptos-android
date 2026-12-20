@@ -454,7 +454,7 @@ class MainActivity : android.app.Activity() {
             setOnApplyWindowInsetsListener { view, insets ->
                 val topInset = insets.getInsets(WindowInsets.Type.statusBars()).top
                 val bottomInset = insets.getInsets(WindowInsets.Type.navigationBars()).bottom
-                view.setPadding(32, topInset + 16, 32, bottomInset + 12)
+                view.setPadding(32, topInset + 16, 32, bottomInset + 32)
                 insets
             }
         }
