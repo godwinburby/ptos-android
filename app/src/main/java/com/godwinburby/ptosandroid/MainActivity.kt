@@ -32,6 +32,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.text.InputType
+import android.text.method.PasswordTransformationMethod
+import android.text.method.HideReturnsTransformationMethod
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -554,6 +556,11 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun addPasswordField(fields: LinearLayout, input: EditText) {
+        // Explicitly apply the transformation: some Android themes/input-method
+        // combinations can leave an EditText visually readable despite inputType.
+        input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        input.transformationMethod = PasswordTransformationMethod.getInstance()
+
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -570,10 +577,11 @@ class MainActivity : android.app.Activity() {
         toggle.setOnClickListener {
             val cursor = input.selectionStart.coerceAtLeast(0)
             passwordVisible = !passwordVisible
-            input.inputType = InputType.TYPE_CLASS_TEXT or (
-                if (passwordVisible) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                else InputType.TYPE_TEXT_VARIATION_PASSWORD
-            )
+            input.transformationMethod = if (passwordVisible) {
+                HideReturnsTransformationMethod.getInstance()
+            } else {
+                PasswordTransformationMethod.getInstance()
+            }
             input.setSelection(cursor.coerceAtMost(input.length()))
             toggle.text = if (passwordVisible) "Hide" else "Show"
             toggle.contentDescription = if (passwordVisible) "Hide password" else "Show password"
