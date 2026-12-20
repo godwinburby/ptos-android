@@ -32,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.text.InputType
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -485,7 +486,7 @@ class MainActivity : android.app.Activity() {
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 8, 0, 0)
+            setPadding(0, 8, 0, 32)
             setBackgroundColor(screenBackground)
         }
         actions.addView(Button(this).apply {
@@ -566,6 +567,9 @@ class MainActivity : android.app.Activity() {
         }
         val fields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            }
             setPadding(48, 8, 48, 0)
             addView(usernameInput)
             addView(passwordInput)
@@ -683,6 +687,9 @@ class MainActivity : android.app.Activity() {
         }
         val fields = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            }
             setPadding(48, 8, 48, 0)
             addView(usernameInput)
             addView(passwordInput)
@@ -986,6 +993,9 @@ class MainActivity : android.app.Activity() {
                                     }
                                     val fields = LinearLayout(this@MainActivity).apply {
                                         orientation = LinearLayout.VERTICAL
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                                        }
                                         setPadding(48, 8, 48, 0)
                                         addView(usernameInput)
                                         addView(passwordInput)
