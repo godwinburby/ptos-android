@@ -297,7 +297,8 @@ class MainActivity : android.app.Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        super.onCreate(savedInstanceState)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         applySystemBarTheme()
         openSavedWorkspaceOrShowSetup()
         ReminderWork.ensurePeriodic(this)
@@ -941,7 +942,8 @@ class MainActivity : android.app.Activity() {
             try {
                 if (!Python.isStarted()) Python.start(AndroidPlatform(this))
                 val module = Python.getInstance().getModule("ptos_android_server")
-                pythonModule = module                val port = startAndVerifyFlaskServer(module, workspacePath)
+                pythonModule = module
+                val port = startAndVerifyFlaskServer(module, workspacePath)
                 // Schedule reminders using PTOS's own parser/config. Android owns delivery
                 // after this point, even when the Activity and Flask server are stopped.
                 ReminderSyncCoordinator.sync(this@MainActivity, workspacePath)
@@ -1240,7 +1242,8 @@ class MainActivity : android.app.Activity() {
             val isLocalPtosOrigin =
                 uri.host == "127.0.0.1" && uri.port == activePort && activePort > 0
             val request = DownloadManager.Request(uri).apply {
-                setTitle(filename)                setDescription("Downloading from PTOS")
+                setTitle(filename)
+                setDescription("Downloading from PTOS")
                 setMimeType(mimeType ?: "application/octet-stream")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
