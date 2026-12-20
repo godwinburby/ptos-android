@@ -570,9 +570,10 @@ class MainActivity : android.app.Activity() {
         toggle.setOnClickListener {
             val cursor = input.selectionStart.coerceAtLeast(0)
             passwordVisible = !passwordVisible
-            input.inputType = InputType.TYPE_CLASS_TEXT or
+            input.inputType = InputType.TYPE_CLASS_TEXT or (
                 if (passwordVisible) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                 else InputType.TYPE_TEXT_VARIATION_PASSWORD
+            )
             input.setSelection(cursor.coerceAtMost(input.length()))
             toggle.text = if (passwordVisible) "Hide" else "Show"
             toggle.contentDescription = if (passwordVisible) "Hide password" else "Show password"
