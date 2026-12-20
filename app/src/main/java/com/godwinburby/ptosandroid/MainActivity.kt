@@ -365,10 +365,14 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun openSavedWorkspaceOrShowSetup() {
-        if (serverStarted || isFinishing || isDestroyed) return
-        // Always enter through the same permission/workspace wizard. Never
-        // authenticate or start Flask before the shared workspace is inspected.
-        showStartupScreen()
+        if (serverStarted || authCheckInProgress || authSetupDialogShowing || isFinishing || isDestroyed) return
+        // Existing, valid workspaces should open directly on subsequent launches.
+        // Keep the setup screen for first-run, missing permission, or an invalid workspace.
+        if (hasSharedStorageAccess() && sharedWorkspaceState() == "valid") {
+            ensureWorkspaceAuthentication(sourceWorkspace.absolutePath)
+        } else {
+            showStartupScreen()
+        }
     }
 
     private fun hasSharedStorageAccess(): Boolean {
@@ -549,6 +553,36 @@ class MainActivity : android.app.Activity() {
         setupDialog?.show()
     }
 
+    private fun addPasswordField(fields: LinearLayout, input: EditText) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        row.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val toggle = Button(this).apply {
+            text = "Show"
+            isAllCaps = false
+            minWidth = 0
+            setPadding(12, 0, 12, 0)
+            contentDescription = "Show password"
+        }
+        var passwordVisible = false
+        toggle.setOnClickListener {
+            val cursor = input.selectionStart.coerceAtLeast(0)
+            passwordVisible = !passwordVisible
+            input.inputType = InputType.TYPE_CLASS_TEXT or
+                if (passwordVisible) InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                else InputType.TYPE_TEXT_VARIATION_PASSWORD
+            input.setSelection(cursor.coerceAtMost(input.length()))
+            toggle.text = if (passwordVisible) "Hide" else "Show"
+            toggle.contentDescription = if (passwordVisible) "Hide password" else "Show password"
+        }
+        row.addView(toggle, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        fields.addView(row)
+    }
+
     private fun showNewWorkspaceCredentials(withDemoData: Boolean) {
         val usernameInput = EditText(this).apply {
             hint = "Choose a PTOS username"
@@ -568,8 +602,8 @@ class MainActivity : android.app.Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 8, 48, 0)
             addView(usernameInput)
-            addView(passwordInput)
-            addView(confirmInput)
+            addPasswordField(this, passwordInput)
+            addPasswordField(this, confirmInput)
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Secure your PTOS workspace")
