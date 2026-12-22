@@ -1008,11 +1008,11 @@ class MainActivity : android.app.Activity() {
                 var style = document.createElement('style');
                 style.id = 'ptos-native-nav-style';
                 style.textContent = [
-                    '.topbar > div:first-child{visibility:visible!important;padding-left:56px!important}',
+                    '.topbar > div:first-child{visibility:visible!important;padding-left:8px!important}',
                     '#more-btn{display:none!important}',
-                    '.topbar .brand-tag{display:none!important}',
-                    '.topbar-date .last-change{display:none!important}',
-                    '.topbar-date{grid-template-rows:auto!important}',
+                    '.topbar > div:first-child .brand-tag{display:none!important}',
+                    '.topbar > div:last-child .last-change{display:none!important}',
+                    
                     '.more-menu-header{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:3px!important}',
                     '.ptos-drawer-title{font-size:var(--fs-md);font-weight:800;color:var(--accent);line-height:1.2}',
                     '.topbar > div:first-child{flex:0 1 auto!important;min-width:0!important}',
