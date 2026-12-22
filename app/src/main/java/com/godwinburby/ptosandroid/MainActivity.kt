@@ -1057,14 +1057,16 @@ class MainActivity : android.app.Activity() {
 
 
                     '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
-                    '.ptos-drawer-last-change{display:block!important;margin-top:6px!important;color:var(--sub)!important;font-size:var(--fs-xs)!important;line-height:1.35!important}',
+                    '.more-menu-header{text-align:left!important}',
+                    '.ptos-drawer-last-change{display:block!important;width:100%!important;box-sizing:border-box!important;margin:6px 0 0!important;padding:0!important;text-align:left!important;align-self:stretch!important;color:var(--sub)!important;font-size:var(--fs-xs)!important;line-height:1.35!important}',
+                    '.ptos-drawer-last-change .last-change{display:block!important;margin:0!important;text-align:left!important;white-space:normal!important}',
                     '.ptos-drawer-last-change .last-change{display:block!important;white-space:normal!important}',
                     '#more-menu.ptos-native-drawer .more-menu-content{display:flex!important;flex-direction:column!important}',
                     '#ptos-native-drawer-controls{order:99!important;margin-top:auto!important;border-top:1px solid var(--border)!important;border-bottom:0!important;padding-top:14px!important}',
 
                     '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
                     '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
-                    '#more-menu.ptos-native-drawer .more-menu-content{width:min(340px,86vw)!important;max-width:86vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
+                    '#more-menu.ptos-native-drawer .more-menu-content{width:min(300px,80vw)!important;max-width:80vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
                     '#more-menu.ptos-native-drawer .more-menu-overlay{background:rgba(0,0,0,.48)!important}',
                     '#ptos-native-drawer-controls{padding:12px 16px 14px;border-bottom:1px solid var(--border);margin-bottom:4px}',
                     '#ptos-native-drawer-controls .ptos-theme-row{display:flex;gap:6px;margin-bottom:10px}',
