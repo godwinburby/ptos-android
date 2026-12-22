@@ -75,7 +75,7 @@ jobs:
           gradle-version: "8.13"
 
       - name: Prepare persistent APK signing key
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.PTOS_ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
@@ -91,6 +91,11 @@ jobs:
 
       - name: Build debug APK for pull-request testing
         if: github.event_name == 'pull_request'
+        env:
+          PTOS_KEYSTORE_PATH: ${{ runner.temp }}/ptos-android-signing.jks
+          PTOS_KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
+          PTOS_KEY_ALIAS: ${{ secrets.PTOS_ANDROID_KEY_ALIAS }}
+          PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
         run: gradle :app:assembleDebug
 
       - name: Determine next version from latest published release
@@ -165,6 +170,25 @@ jobs:
             --notes-file release-notes.md \
             --latest
           echo "Published PTOS Android v${VERSION_NAME}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepare direct-download debug APK
+        if: github.event_name == 'pull_request'
+        run: cp app/build/outputs/apk/debug/app-debug.apk PTOS-Android-debug.apk
+
+      - name: Publish latest debug APK as a direct download
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="ptos-android-debug"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --prerelease \
+              --title "PTOS Android Debug — Latest" \
+              --notes "Latest debug APK built from the current Android pull-request commit. This asset is replaced by each subsequent successful pull-request build."
+          fi
+          gh release upload "$TAG" PTOS-Android-debug.apk --clobber
+          echo "Direct APK download: https://github.com/${GH_REPO}/releases/download/${TAG}/PTOS-Android-debug.apk" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload debug APK for pull-request testing
         if: github.event_name == 'pull_request'

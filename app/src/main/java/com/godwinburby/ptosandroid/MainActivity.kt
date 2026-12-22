@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.app.AlertDialog
+import android.app.Dialog
 import android.Manifest
 import android.content.pm.PackageManager
 import android.app.DownloadManager
@@ -12,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -35,6 +37,7 @@ import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.text.method.HideReturnsTransformationMethod
 import android.view.ViewGroup
+import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -58,6 +61,8 @@ class MainActivity : android.app.Activity() {
     private val monitorHandler = Handler(Looper.getMainLooper())
     private val monitorInFlight = AtomicBoolean(false)
     private var webView: WebView? = null
+    private var nativeDrawer: Dialog? = null
+    private var nativeMenuButtonInstalled = false
     private var systemBarsRoot: FrameLayout? = null
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     @Volatile private var webAuthUsername: String? = null
@@ -978,6 +983,160 @@ class MainActivity : android.app.Activity() {
         setContentView(layout)
     }
 
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun openNativeDrawer() {
+        val view = webView ?: return
+        view.evaluateJavascript("""
+            (function () {
+                var menu = document.getElementById('more-menu');
+                var trigger = document.getElementById('more-btn');
+                if (!menu || !trigger) return;
+                var heading = menu.querySelector('.more-menu-header');
+                if (heading) {
+                    heading.innerHTML = '<div class="ptos-drawer-title">PTOS</div><div class="ptos-drawer-tagline">Plain Text OS</div>';
+                    var source = document.querySelector('.topbar-date .last-change');
+                    if (source) {
+                        var info = document.createElement('div');
+                        info.className = 'ptos-drawer-last-change';
+                        info.appendChild(source.cloneNode(true));
+                        heading.appendChild(info);
+                    }
+                }
+                menu.classList.add('ptos-native-drawer');
+                trigger.click();
+            })();
+        """.trimIndent(), null)
+    }
+
+    private fun installNativeMobileNavigation(root: FrameLayout) {
+        val view = webView ?: return
+        view.evaluateJavascript("""
+            (function () {
+                // Keep the top bar compact. Move the live last-changed node
+                // into the drawer header instead of reserving a dashboard row.
+                var brandTag = document.querySelector('.topbar > div:first-child .brand-tag');
+                if (brandTag) brandTag.textContent = 'Plain Text OS';
+                var syncDrawerLastChanged = function () {
+                    var header = document.querySelector('#more-menu .more-menu-header');
+                    var dateArea = document.querySelector('.topbar-date');
+                    var lastChanged = dateArea && dateArea.querySelector('.last-change');
+                    if (!header || !lastChanged) return;
+                    var info = header.querySelector('.ptos-drawer-last-change');
+                    if (!info) {
+                        info = document.createElement('div');
+                        info.className = 'ptos-drawer-last-change';
+                        header.appendChild(info);
+                    }
+                    // Clone the live label: moving the source out of the top bar
+                    // means the next drawer open can no longer recreate it.
+                    if (!info.querySelector('.last-change')) info.appendChild(lastChanged.cloneNode(true));
+                };
+                syncDrawerLastChanged();
+                if (window.MutationObserver && !window.ptosDrawerLastChangedObserver) {
+                    window.ptosDrawerLastChangedObserver = new MutationObserver(syncDrawerLastChanged);
+                    window.ptosDrawerLastChangedObserver.observe(document.body, {childList:true,subtree:true});
+                }
+                if (document.getElementById('ptos-native-nav-style')) return;
+                var style = document.createElement('style');
+                style.id = 'ptos-native-nav-style';
+                style.textContent = [
+                    '.topbar > div:first-child{visibility:visible!important;padding:0!important}',
+                    '#more-btn{display:none!important}',
+                    '.topbar .brand-tag{display:block!important;font-size:var(--fs-xs)!important;color:var(--sub)!important;margin-left:0!important;white-space:nowrap!important}',
+                    '.topbar > div:last-child .last-change{display:none!important}',
+                    '.more-menu-header{display:block!important;white-space:normal!important;line-height:1.25!important}',
+                    '.ptos-drawer-title{display:block!important;font-size:var(--fs-md)!important;font-weight:800!important;color:var(--accent)!important;line-height:1.2!important}',
+                    '.topbar{display:flex!important;align-items:center!important;justify-content:space-between!important;box-sizing:border-box!important;width:100%!important;min-height:68px!important;padding:8px 12px 8px 64px!important;gap:6px!important;overflow:visible!important}',
+                    '.topbar > div:first-child{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;flex:0 1 auto!important;min-width:0!important;margin:0!important;white-space:nowrap!important;transform:none!important}',
+                    '.topbar > div:first-child .brand{line-height:1.05!important}',
+                    '.topbar > div:last-child{display:flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 0 auto!important;min-width:0!important;margin-left:auto!important;gap:5px!important}',
+                    '.topbar-date{display:flex!important;align-items:center!important;flex:0 1 auto!important;min-width:0!important;max-width:none!important;font-size:var(--fs-sm)!important;white-space:nowrap!important;gap:4px!important}',
+                    '.topbar-date #fav-star-top{flex:0 0 30px!important;padding:0!important}',
+
+
+                    '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
+                    '.more-menu-header{text-align:left!important}',
+                    '.ptos-drawer-last-change{display:block!important;width:100%!important;box-sizing:border-box!important;margin:6px 0 0!important;padding:0!important;text-align:left!important;align-self:stretch!important;color:var(--sub)!important;font-size:var(--fs-xs)!important;line-height:1.35!important}',
+                    '.ptos-drawer-last-change .last-change{display:block!important;margin:0!important;text-align:left!important;white-space:normal!important}',
+                    '.ptos-drawer-last-change .last-change{display:block!important;white-space:normal!important}',
+                    '#more-menu.ptos-native-drawer .more-menu-content{display:flex!important;flex-direction:column!important}',
+                    '#ptos-native-drawer-controls{order:99!important;margin-top:auto!important;border-top:1px solid var(--border)!important;border-bottom:0!important;padding-top:14px!important}',
+
+                    '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
+                    '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
+                    '#more-menu.ptos-native-drawer .more-menu-content{width:min(300px,80vw)!important;max-width:80vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
+                    '#more-menu.ptos-native-drawer .more-menu-overlay{background:rgba(0,0,0,.48)!important}',
+                    '#ptos-native-drawer-controls{padding:12px 16px 14px;border-bottom:1px solid var(--border);margin-bottom:4px}',
+                    '#ptos-native-drawer-controls .ptos-theme-row{display:flex;gap:6px;margin-bottom:10px}',
+                    '#ptos-native-drawer-controls .ptos-theme-row button{flex:1;padding:7px 2px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--text);font-size:12px;font-weight:600}',
+                    '#ptos-native-drawer-controls .ptos-theme-row button.active{background:var(--bg);border-color:var(--accent);color:var(--accent)}',
+                    '#ptos-native-drawer-controls .ptos-scale-row{display:flex;align-items:center;gap:8px}',
+                    '#ptos-native-drawer-controls .ptos-scale-row button{flex:1;padding:7px 2px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);font-size:14px;font-weight:700}'
+                ].join('');
+                var addControls = function () {
+                    var content = document.querySelector('#more-menu .more-menu-content');
+                    if (!content || content.querySelector('#ptos-native-drawer-controls')) return;
+                    var controls = document.createElement('div');
+                    controls.id = 'ptos-native-drawer-controls';
+                    controls.innerHTML =
+                        '<div class="ptos-theme-row">' +
+                        '<button type="button" data-ptos-theme="auto" onclick="window.applyTheme(\'auto\');window.ptosUpdateDrawerControls()">Auto</button>' +
+                        '<button type="button" data-ptos-theme="light" onclick="window.applyTheme(\'light\');window.ptosUpdateDrawerControls()">Light</button>' +
+                        '<button type="button" data-ptos-theme="dark" onclick="window.applyTheme(\'dark\');window.ptosUpdateDrawerControls()">Dark</button>' +
+                        '</div>' +
+                        '<div class="ptos-scale-row">' +
+                        '<button type="button" onclick="stepUiScale(-1);window.ptosUpdateDrawerControls()" title="Smaller display">A−</button>' +
+                        '<span id="ptos-drawer-scale-label" style="min-width:42px;text-align:center;font-size:12px;color:var(--sub);font-weight:600">100%</span>' +
+                        '<button type="button" onclick="stepUiScale(1);window.ptosUpdateDrawerControls()" title="Larger display">A+</button>' +
+                        '</div>';
+                    content.appendChild(controls);
+                };
+                window.ptosUpdateDrawerControls = function () {
+                    var theme = 'auto';
+                    var scale = 1;
+                    try {
+                        theme = localStorage.getItem('ptos-theme') || 'auto';
+                        scale = parseFloat(localStorage.getItem('ptos.uiScale')) || 1;
+                    } catch (e) {}
+                    document.querySelectorAll('#ptos-native-drawer-controls [data-ptos-theme]').forEach(function (button) {
+                        button.classList.toggle('active', button.getAttribute('data-ptos-theme') === theme);
+                    });
+                    var label = document.getElementById('ptos-drawer-scale-label');
+                    if (label) label.textContent = Math.round(scale * 100) + '%';
+                };
+                addControls();
+                if (window.MutationObserver) {
+                    new MutationObserver(addControls).observe(document.body, {childList:true,subtree:true});
+                }
+                document.head.appendChild(style);
+            })();
+        """.trimIndent(), null)
+        if (nativeMenuButtonInstalled) return
+        nativeMenuButtonInstalled = true
+        val menuButton = Button(this).apply {
+            text = "☰"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.rgb(79, 107, 237))
+            }
+            contentDescription = "Open PTOS navigation menu"
+            setPadding(0, 0, 0, 0)
+            elevation = dp(8).toFloat()
+            isAllCaps = false
+            setOnClickListener { openNativeDrawer() }
+        }
+        root.addView(menuButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.START).apply {
+            leftMargin = dp(6)
+            topMargin = dp(8)
+        })
+        // Keep the native menu affordance high-contrast in both PTOS themes.
+    }
+
     private fun startPythonServer(workspacePath: String) {
         if (serverStarted) return
         serverStarted = true
@@ -1064,6 +1223,11 @@ class MainActivity : android.app.Activity() {
                                 super.onPageFinished(view, url)
                                 val token = uiBridgeToken ?: return
                                 if (!url.startsWith("http://127.0.0.1:$port/")) return
+                                // The initial WebView load starts from a bootstrap page and then
+                                // redirects to PTOS. Install native navigation only after the real
+                                // PTOS document has finished loading; each later page gets the
+                                // document-scoped style/script again.
+                                systemBarsRoot?.let { installNativeMobileNavigation(it) }
                                 val hook = """
                                     (function () {
                                         if (window.__ptosPrefsBridgeInstalled) return;
@@ -1176,6 +1340,23 @@ class MainActivity : android.app.Activity() {
                                     })();
                                 """.trimIndent()
                                 view.evaluateJavascript(blobDownloadHook, null)
+                                view.evaluateJavascript("""
+                                    (function () {
+                                        var style = document.getElementById('ptos-native-nav-style');
+                                        if (!style) {
+                                            style = document.createElement('style');
+                                            style.id = 'ptos-native-nav-style';
+                                            style.textContent = [
+                                                '.topbar > div:first-child{visibility:visible!important;padding-left:56px!important}',
+                                                '#more-btn{display:none!important}',
+                                                '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
+                                                '#more-menu.ptos-native-drawer .more-menu-content{width:min(340px,86vw)!important;max-width:86vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
+                                                '#more-menu.ptos-native-drawer .more-menu-overlay{background:rgba(0,0,0,.48)!important}'
+                                            ].join('');
+                                            document.head.appendChild(style);
+                                        }
+                                    })();
+                                """.trimIndent(), null)
                             }
                         }
 
@@ -1370,6 +1551,10 @@ class MainActivity : android.app.Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (nativeDrawer?.isShowing == true) {
+            nativeDrawer?.dismiss()
+            return
+        }
         val current = webView
         if (current != null && current.canGoBack()) {
             current.goBack()
