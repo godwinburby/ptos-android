@@ -993,7 +993,7 @@ class MainActivity : android.app.Activity() {
                 var trigger = document.getElementById('more-btn');
                 if (!menu || !trigger) return;
                 var heading = menu.querySelector('.more-menu-header');
-                if (heading) heading.textContent = 'PTOS';
+                if (heading) heading.innerHTML = 'PTOS<span class="ptos-drawer-tagline">Plain Text Operating System</span>';
                 menu.classList.add('ptos-native-drawer');
                 trigger.click();
             })();
@@ -1010,6 +1010,11 @@ class MainActivity : android.app.Activity() {
                 style.textContent = [
                     '.topbar > div:first-child{visibility:visible!important;padding-left:56px!important}',
                     '#more-btn{display:none!important}',
+                    '.topbar .brand-tag{display:none!important}',
+                    '.topbar > div:first-child{flex:0 1 auto!important;min-width:0!important}',
+                    '.topbar-date{flex:0 1 auto!important;max-width:calc(100% - 118px)!important;font-size:var(--fs-sm)!important}',
+                    '.topbar-date .last-change{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important}',
+                    '.ptos-drawer-tagline{display:block;font-size:var(--fs-xs);font-weight:500;color:var(--sub);margin-top:3px}',
                     '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
                     '#more-menu.ptos-native-drawer .more-menu-content{width:min(340px,86vw)!important;max-width:86vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
                     '#more-menu.ptos-native-drawer .more-menu-overlay{background:rgba(0,0,0,.48)!important}',
