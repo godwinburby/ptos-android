@@ -987,124 +987,15 @@ class MainActivity : android.app.Activity() {
 
     private fun openNativeDrawer() {
         val view = webView ?: return
-        val script = """
+        view.evaluateJavascript("""
             (function () {
-                var root = document.querySelector('#more-menu .more-menu-content');
-                if (!root) return '[]';
-                var links = Array.from(root.querySelectorAll('a.more-menu-item'));
-                var result = [];
-                Array.from(root.children).forEach(function (node) {
-                    if (node.classList.contains('more-menu-section')) {
-                        result.push({type:'section', label:node.textContent.trim()});
-                    } else if (node.matches('a.more-menu-item')) {
-                        result.push({
-                            type:'item',
-                            label:node.innerText.trim(),
-                            index:links.indexOf(node),
-                            active:node.classList.contains('active')
-                        });
-                    }
-                });
-                return JSON.stringify(result);
+                var menu = document.getElementById('more-menu');
+                var trigger = document.getElementById('more-btn');
+                if (!menu || !trigger) return;
+                menu.classList.add('ptos-native-drawer');
+                trigger.click();
             })();
-        """.trimIndent()
-        view.evaluateJavascript(script) { encoded ->
-            try {
-                val jsonText = org.json.JSONTokener(encoded).nextValue() as? String ?: return@evaluateJavascript
-                showNativeDrawer(org.json.JSONArray(jsonText))
-            } catch (error: Exception) {
-                Toast.makeText(this, "PTOS menu could not be opened.", Toast.LENGTH_SHORT).show()
-                android.util.Log.e("PTOSNativeMenu", "Could not read the existing More menu", error)
-            }
-        }
-    }
-
-    private fun showNativeDrawer(items: org.json.JSONArray) {
-        nativeDrawer?.dismiss()
-        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val surface = if (dark) Color.rgb(25, 28, 36) else Color.WHITE
-        val primary = if (dark) Color.WHITE else Color.rgb(28, 31, 38)
-        val secondary = if (dark) Color.rgb(170, 178, 192) else Color.rgb(105, 112, 124)
-        val accent = if (dark) Color.rgb(145, 165, 255) else Color.rgb(79, 107, 237)
-
-        val dialog = Dialog(this)
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(12), dp(16))
-            setBackgroundColor(surface)
-        }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(8), dp(4), dp(16))
-        }
-        header.addView(TextView(this).apply {
-            text = "PTOS"
-            textSize = 22f
-            setTextColor(primary)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        header.addView(Button(this).apply {
-            text = "✕"
-            textSize = 18f
-            setTextColor(secondary)
-            setBackgroundColor(Color.TRANSPARENT)
-            setOnClickListener { dialog.dismiss() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        panel.addView(header)
-
-        val scroll = ScrollView(this)
-        val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (i in 0 until items.length()) {
-            val item = items.optJSONObject(i) ?: continue
-            val label = item.optString("label")
-            if (item.optString("type") == "section") {
-                menu.addView(TextView(this).apply {
-                    text = label.uppercase()
-                    textSize = 11f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    setTextColor(secondary)
-                    setPadding(dp(8), dp(18), dp(8), dp(7))
-                })
-            } else {
-                val linkIndex = item.optInt("index", -1)
-                menu.addView(TextView(this).apply {
-                    text = label
-                    textSize = 15f
-                    setTextColor(if (item.optBoolean("active")) accent else primary)
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), 0, dp(8), 0)
-                    minHeight = dp(48)
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener {
-                        dialog.dismiss()
-                        webView?.evaluateJavascript(
-                            "(function(){var a=document.querySelectorAll('#more-menu .more-menu-content a.more-menu-item')[$linkIndex];if(a)a.click();})()",
-                            null
-                        )
-                    }
-                })
-            }
-        }
-        scroll.addView(menu)
-        panel.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        dialog.setContentView(panel)
-        dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(surface))
-            setLayout(dp(320), ViewGroup.LayoutParams.MATCH_PARENT)
-            setGravity(Gravity.START or Gravity.TOP)
-            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            attributes = attributes.apply { dimAmount = 0.35f }
-        }
-        dialog.setOnDismissListener { if (nativeDrawer === dialog) nativeDrawer = null }
-        nativeDrawer = dialog
-        dialog.show()
-        dialog.window?.setLayout(dp(320), ViewGroup.LayoutParams.MATCH_PARENT)
-        dialog.window?.setGravity(Gravity.START or Gravity.TOP)
+        """.trimIndent(), null)
     }
 
     private fun installNativeMobileNavigation(root: FrameLayout) {
@@ -1114,7 +1005,13 @@ class MainActivity : android.app.Activity() {
                 if (document.getElementById('ptos-native-nav-style')) return;
                 var style = document.createElement('style');
                 style.id = 'ptos-native-nav-style';
-                style.textContent = '.topbar > div:first-child{visibility:hidden!important}#more-btn{display:none!important}';
+                style.textContent = [
+                    '.topbar > div:first-child{visibility:hidden!important}',
+                    '#more-btn{display:none!important}',
+                    '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
+                    '#more-menu.ptos-native-drawer .more-menu-content{width:min(340px,86vw)!important;max-width:86vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
+                    '#more-menu.ptos-native-drawer .more-menu-overlay{background:rgba(0,0,0,.48)!important}'
+                ].join('');
                 document.head.appendChild(style);
             })();
         """.trimIndent(), null)
