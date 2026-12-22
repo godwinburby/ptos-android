@@ -1015,7 +1015,7 @@ class MainActivity : android.app.Activity() {
                     
                     '.more-menu-header{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:3px!important}',
                     '.ptos-drawer-title{font-size:var(--fs-md);font-weight:800;color:var(--accent);line-height:1.2}',
-                    '.topbar > div:first-child{flex:0 1 auto!important;min-width:0!important}',
+                    '.topbar > div:first-child{flex:0 1 auto!important;min-width:0!important;margin-left:-56px!important;padding-left:0!important}',
                     '.topbar-date{flex:0 1 auto!important;max-width:calc(100% - 118px)!important;font-size:var(--fs-sm)!important}',
                     '.topbar-date .last-change{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important}',
                     '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin:0!important}',
@@ -1029,6 +1029,15 @@ class MainActivity : android.app.Activity() {
                     '#ptos-native-drawer-controls .ptos-scale-row{display:flex;align-items:center;gap:8px}',
                     '#ptos-native-drawer-controls .ptos-scale-row button{flex:1;padding:7px 2px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);font-size:14px;font-weight:700}'
                 ].join('');
+                // Remove the tagline from the main mobile top bar at DOM level.
+                // The drawer gets its own concise "Plain Text OS" subtitle.
+                var removeTopbarTagline = function () {
+                    document.querySelectorAll('.topbar .brand-tag').forEach(function (node) { node.remove(); });
+                };
+                removeTopbarTagline();
+                if (window.MutationObserver) {
+                    new MutationObserver(removeTopbarTagline).observe(document.body, {childList:true,subtree:true});
+                }
                 var addControls = function () {
                     var content = document.querySelector('#more-menu .more-menu-content');
                     if (!content || content.querySelector('#ptos-native-drawer-controls')) return;
