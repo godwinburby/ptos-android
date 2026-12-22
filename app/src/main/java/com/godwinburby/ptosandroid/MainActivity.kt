@@ -993,7 +993,7 @@ class MainActivity : android.app.Activity() {
                 var trigger = document.getElementById('more-btn');
                 if (!menu || !trigger) return;
                 var heading = menu.querySelector('.more-menu-header');
-                if (heading) heading.innerHTML = '<div class="ptos-drawer-title">PTOS</div><div class="ptos-drawer-tagline">Plain Text Operating System</div>';
+                if (heading) heading.innerHTML = '<div class="ptos-drawer-title">PTOS</div><div class="ptos-drawer-tagline">Plain Text OS</div>';
                 menu.classList.add('ptos-native-drawer');
                 trigger.click();
             })();
@@ -1010,7 +1010,7 @@ class MainActivity : android.app.Activity() {
                 style.textContent = [
                     '.topbar > div:first-child{visibility:visible!important;padding-left:8px!important}',
                     '#more-btn{display:none!important}',
-                    '.topbar > div:first-child .brand-tag{display:none!important}',
+                    '.topbar .brand-tag{display:none!important}',
                     '.topbar > div:last-child .last-change{display:none!important}',
                     
                     '.more-menu-header{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:3px!important}',
