@@ -62,6 +62,7 @@ class MainActivity : android.app.Activity() {
     private val monitorInFlight = AtomicBoolean(false)
     private var webView: WebView? = null
     private var nativeDrawer: Dialog? = null
+    private var nativeMenuButtonInstalled = false
     private var systemBarsRoot: FrameLayout? = null
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     @Volatile private var webAuthUsername: String? = null
@@ -1079,6 +1080,8 @@ class MainActivity : android.app.Activity() {
                 document.head.appendChild(style);
             })();
         """.trimIndent(), null)
+        if (nativeMenuButtonInstalled) return
+        nativeMenuButtonInstalled = true
         val menuButton = Button(this).apply {
             text = "☰"
             textSize = 25f
@@ -1192,6 +1195,11 @@ class MainActivity : android.app.Activity() {
                                 super.onPageFinished(view, url)
                                 val token = uiBridgeToken ?: return
                                 if (!url.startsWith("http://127.0.0.1:$port/")) return
+                                // The initial WebView load starts from a bootstrap page and then
+                                // redirects to PTOS. Install native navigation only after the real
+                                // PTOS document has finished loading; each later page gets the
+                                // document-scoped style/script again.
+                                systemBarsRoot?.let { installNativeMobileNavigation(it) }
                                 val hook = """
                                     (function () {
                                         if (window.__ptosPrefsBridgeInstalled) return;
@@ -1442,7 +1450,6 @@ class MainActivity : android.app.Activity() {
                         )
                     }
                     systemBarsRoot = contentRoot
-                    installNativeMobileNavigation(contentRoot)
                     setContentView(contentRoot)
                     applySystemBarTheme()
                     contentRoot.requestApplyInsets()
