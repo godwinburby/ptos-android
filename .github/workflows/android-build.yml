@@ -166,6 +166,25 @@ jobs:
             --latest
           echo "Published PTOS Android v${VERSION_NAME}" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Prepare direct-download debug APK
+        if: github.event_name == 'pull_request'
+        run: cp app/build/outputs/apk/debug/app-debug.apk PTOS-Android-debug.apk
+
+      - name: Publish latest debug APK as a direct download
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="ptos-android-debug"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --prerelease \
+              --title "PTOS Android Debug — Latest" \
+              --notes "Latest debug APK built from the current Android pull-request commit. This asset is replaced by each subsequent successful pull-request build."
+          fi
+          gh release upload "$TAG" PTOS-Android-debug.apk --clobber
+          echo "Direct APK download: https://github.com/${GH_REPO}/releases/download/${TAG}/PTOS-Android-debug.apk" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload debug APK for pull-request testing
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
