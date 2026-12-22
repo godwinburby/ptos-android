@@ -1005,24 +1005,27 @@ class MainActivity : android.app.Activity() {
         val view = webView ?: return
         view.evaluateJavascript("""
             (function () {
-                // Keep PTOS branding in the top bar and move the live last-changed
-                // label into its own row so it never competes with the date or star.
+                // Keep the top bar compact. Move the live last-changed node
+                // into the drawer header instead of reserving a dashboard row.
                 var brandTag = document.querySelector('.topbar > div:first-child .brand-tag');
                 if (brandTag) brandTag.textContent = 'Plain Text OS';
-                var topbar = document.querySelector('.topbar');
-                var dateArea = document.querySelector('.topbar-date');
-                var lastChanged = dateArea && dateArea.querySelector('.last-change');
-                if (topbar && dateArea) {
-                    var infoRow = document.getElementById('ptos-topbar-last-change');
-                    if (!infoRow) {
-                        infoRow = document.createElement('div');
-                        infoRow.id = 'ptos-topbar-last-change';
-                        infoRow.className = 'ptos-topbar-last-change';
-                        topbar.insertAdjacentElement('afterend', infoRow);
+                var syncDrawerLastChanged = function () {
+                    var header = document.querySelector('#more-menu .more-menu-header');
+                    var dateArea = document.querySelector('.topbar-date');
+                    var lastChanged = dateArea && dateArea.querySelector('.last-change');
+                    if (!header || !lastChanged) return;
+                    var info = header.querySelector('.ptos-drawer-last-change');
+                    if (!info) {
+                        info = document.createElement('div');
+                        info.className = 'ptos-drawer-last-change';
+                        header.appendChild(info);
                     }
-                    if (lastChanged && lastChanged.parentElement !== infoRow) infoRow.appendChild(lastChanged);
-                    if (!lastChanged && !infoRow.textContent.trim()) infoRow.style.display = 'none';
-                    else infoRow.style.display = '';
+                    if (lastChanged.parentElement !== info) info.appendChild(lastChanged);
+                };
+                syncDrawerLastChanged();
+                if (window.MutationObserver && !window.ptosDrawerLastChangedObserver) {
+                    window.ptosDrawerLastChangedObserver = new MutationObserver(syncDrawerLastChanged);
+                    window.ptosDrawerLastChangedObserver.observe(document.body, {childList:true,subtree:true});
                 }
                 if (document.getElementById('ptos-native-nav-style')) return;
                 var style = document.createElement('style');
@@ -1040,9 +1043,14 @@ class MainActivity : android.app.Activity() {
                     '.topbar > div:last-child{display:flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 0 auto!important;min-width:0!important;margin-left:auto!important;gap:5px!important}',
                     '.topbar-date{display:flex!important;align-items:center!important;flex:0 1 auto!important;min-width:0!important;max-width:none!important;font-size:var(--fs-sm)!important;white-space:nowrap!important;gap:4px!important}',
                     '.topbar-date #fav-star-top{flex:0 0 30px!important;padding:0!important}',
-                    '.ptos-topbar-last-change{display:flex!important;align-items:center!important;box-sizing:border-box!important;width:100%!important;min-height:34px!important;padding:5px 14px 6px 64px!important;border-bottom:1px solid var(--border)!important;background:var(--card)!important;color:var(--sub)!important;font-size:var(--fs-xs)!important;line-height:1.35!important;white-space:normal!important;overflow-wrap:anywhere!important}',
-                    '.ptos-topbar-last-change .last-change{display:block!important;max-width:100%!important;overflow:visible!important;text-overflow:clip!important}',
+
+
                     '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
+                    '.ptos-drawer-last-change{display:block!important;margin-top:6px!important;color:var(--sub)!important;font-size:var(--fs-xs)!important;line-height:1.35!important}',
+                    '.ptos-drawer-last-change .last-change{display:block!important;white-space:normal!important}',
+                    '#more-menu.ptos-native-drawer .more-menu-content{display:flex!important;flex-direction:column!important}',
+                    '#ptos-native-drawer-controls{order:99!important;margin-top:auto!important;border-top:1px solid var(--border)!important;border-bottom:0!important;padding-top:14px!important}',
+
                     '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
                     '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
                     '#more-menu.ptos-native-drawer .more-menu-content{width:min(340px,86vw)!important;max-width:86vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
@@ -1070,9 +1078,7 @@ class MainActivity : android.app.Activity() {
                         '<span id="ptos-drawer-scale-label" style="min-width:42px;text-align:center;font-size:12px;color:var(--sub);font-weight:600">100%</span>' +
                         '<button type="button" onclick="stepUiScale(1);window.ptosUpdateDrawerControls()" title="Larger display">A+</button>' +
                         '</div>';
-                    var header = content.querySelector('.more-menu-header');
-                    if (header && header.nextSibling) content.insertBefore(controls, header.nextSibling);
-                    else content.insertBefore(controls, content.firstChild);
+                    content.appendChild(controls);
                 };
                 window.ptosUpdateDrawerControls = function () {
                     var theme = 'auto';
