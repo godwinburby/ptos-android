@@ -1121,8 +1121,9 @@ class MainActivity : android.app.Activity() {
         val menuButton = Button(this).apply {
             text = "☰"
             textSize = 25f
-            setTextColor(if ((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                Configuration.UI_MODE_NIGHT_YES) Color.WHITE else Color.rgb(35, 40, 50))
+            // Start with a visible dark icon; the page's actual PTOS theme (not
+            // Android's system theme) determines the final contrast colour.
+            setTextColor(Color.rgb(35, 40, 50))
             setBackgroundColor(Color.TRANSPARENT)
             contentDescription = "Open PTOS navigation menu"
             setPadding(0, 0, 0, 0)
@@ -1132,6 +1133,16 @@ class MainActivity : android.app.Activity() {
             leftMargin = dp(4)
             topMargin = dp(2)
         })
+        view.evaluateJavascript(
+            "getComputedStyle(document.body).color",
+        ) { encoded ->
+            val rgb = Regex("\\d+").findAll(encoded).mapNotNull { it.value.toIntOrNull() }.toList()
+            if (rgb.size >= 3) {
+                val pageTextColor = Color.rgb(rgb[0], rgb[1], rgb[2])
+                val luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255.0
+                menuButton.setTextColor(if (luminance < 0.5) Color.WHITE else pageTextColor)
+            }
+        }
     }
 
     private fun startPythonServer(workspacePath: String) {
