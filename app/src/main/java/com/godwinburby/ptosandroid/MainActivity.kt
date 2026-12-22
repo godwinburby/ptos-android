@@ -989,7 +989,7 @@ class MainActivity : android.app.Activity() {
         val view = webView ?: return
         val script = """
             (function () {
-                var root = document.getElementById('more-menu-content');
+                var root = document.querySelector('#more-menu .more-menu-content');
                 if (!root) return '[]';
                 var links = Array.from(root.querySelectorAll('a.more-menu-item'));
                 var result = [];
@@ -1081,7 +1081,7 @@ class MainActivity : android.app.Activity() {
                     setOnClickListener {
                         dialog.dismiss()
                         webView?.evaluateJavascript(
-                            "(function(){var a=document.querySelectorAll('#more-menu-content a.more-menu-item')[$linkIndex];if(a)a.click();})()",
+                            "(function(){var a=document.querySelectorAll('#more-menu .more-menu-content a.more-menu-item')[$linkIndex];if(a)a.click();})()",
                             null
                         )
                     }
