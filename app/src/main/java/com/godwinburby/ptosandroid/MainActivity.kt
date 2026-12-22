@@ -1246,7 +1246,13 @@ class MainActivity : android.app.Activity() {
                                         if (!style) {
                                             style = document.createElement('style');
                                             style.id = 'ptos-native-nav-style';
-                                            style.textContent = '.topbar > div:first-child{visibility:hidden!important}#more-btn{display:none!important}';
+                                            style.textContent = [
+                                                '.topbar > div:first-child{visibility:hidden!important}',
+                                                '#more-btn{display:none!important}',
+                                                '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
+                                                '#more-menu.ptos-native-drawer .more-menu-content{width:min(340px,86vw)!important;max-width:86vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
+                                                '#more-menu.ptos-native-drawer .more-menu-overlay{background:rgba(0,0,0,.48)!important}'
+                                            ].join('');
                                             document.head.appendChild(style);
                                         }
                                     })();
