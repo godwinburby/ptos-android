@@ -1140,7 +1140,7 @@ class MainActivity : android.app.Activity() {
             if (rgb.size >= 3) {
                 val pageTextColor = Color.rgb(rgb[0], rgb[1], rgb[2])
                 val luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255.0
-                menuButton.setTextColor(if (luminance < 0.5) Color.WHITE else pageTextColor)
+                menuButton.setTextColor(if (luminance < 0.5) pageTextColor else Color.WHITE)
             }
         }
     }
