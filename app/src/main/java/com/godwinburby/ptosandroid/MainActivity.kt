@@ -1026,7 +1026,8 @@ class MainActivity : android.app.Activity() {
                     
                     '.more-menu-header{display:block!important;white-space:normal!important;line-height:1.25!important}',
                     '.ptos-drawer-title{display:block!important;font-size:var(--fs-md)!important;font-weight:800!important;color:var(--accent)!important;line-height:1.2!important}',
-                    '.topbar > div:first-child{flex:0 1 auto!important;min-width:0!important;margin-left:-56px!important;padding-left:0!important}',
+                    '.topbar{padding-left:60px!important}',
+                    '.topbar > div:first-child{flex:0 1 auto!important;min-width:0!important;margin-left:0!important;padding-left:0!important}',
                     '.topbar-date{flex:0 1 auto!important;max-width:calc(100% - 118px)!important;font-size:var(--fs-sm)!important}',
                     '.topbar-date .last-change{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important}',
                     '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
