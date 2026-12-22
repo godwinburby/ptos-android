@@ -1004,6 +1004,16 @@ class MainActivity : android.app.Activity() {
         val view = webView ?: return
         view.evaluateJavascript("""
             (function () {
+                // Always remove the shared PTOS tagline from the Android top bar,
+                // even when the navigation stylesheet was installed on an earlier page.
+                var removeTopbarTagline = function () {
+                    document.querySelectorAll('.topbar .brand-tag').forEach(function (node) { node.remove(); });
+                };
+                removeTopbarTagline();
+                if (window.MutationObserver && !window.ptosTopbarTaglineObserver) {
+                    window.ptosTopbarTaglineObserver = new MutationObserver(removeTopbarTagline);
+                    window.ptosTopbarTaglineObserver.observe(document.documentElement, {childList:true,subtree:true});
+                }
                 if (document.getElementById('ptos-native-nav-style')) return;
                 var style = document.createElement('style');
                 style.id = 'ptos-native-nav-style';
@@ -1013,12 +1023,12 @@ class MainActivity : android.app.Activity() {
                     '.topbar .brand-tag{display:none!important}',
                     '.topbar > div:last-child .last-change{display:none!important}',
                     
-                    '.more-menu-header{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:3px!important}',
-                    '.ptos-drawer-title{font-size:var(--fs-md);font-weight:800;color:var(--accent);line-height:1.2}',
+                    '.more-menu-header{display:block!important;white-space:normal!important;line-height:1.25!important}',
+                    '.ptos-drawer-title{display:block!important;font-size:var(--fs-md)!important;font-weight:800!important;color:var(--accent)!important;line-height:1.2!important}',
                     '.topbar > div:first-child{flex:0 1 auto!important;min-width:0!important;margin-left:-56px!important;padding-left:0!important}',
                     '.topbar-date{flex:0 1 auto!important;max-width:calc(100% - 118px)!important;font-size:var(--fs-sm)!important}',
                     '.topbar-date .last-change{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important}',
-                    '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin:0!important}',
+                    '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
                     '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
                     '#more-menu.ptos-native-drawer .more-menu-content{width:min(340px,86vw)!important;max-width:86vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
                     '#more-menu.ptos-native-drawer .more-menu-overlay{background:rgba(0,0,0,.48)!important}',
@@ -1029,15 +1039,6 @@ class MainActivity : android.app.Activity() {
                     '#ptos-native-drawer-controls .ptos-scale-row{display:flex;align-items:center;gap:8px}',
                     '#ptos-native-drawer-controls .ptos-scale-row button{flex:1;padding:7px 2px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);font-size:14px;font-weight:700}'
                 ].join('');
-                // Remove the tagline from the main mobile top bar at DOM level.
-                // The drawer gets its own concise "Plain Text OS" subtitle.
-                var removeTopbarTagline = function () {
-                    document.querySelectorAll('.topbar .brand-tag').forEach(function (node) { node.remove(); });
-                };
-                removeTopbarTagline();
-                if (window.MutationObserver) {
-                    new MutationObserver(removeTopbarTagline).observe(document.body, {childList:true,subtree:true});
-                }
                 var addControls = function () {
                     var content = document.querySelector('#more-menu .more-menu-content');
                     if (!content || content.querySelector('#ptos-native-drawer-controls')) return;
