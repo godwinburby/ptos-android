@@ -75,7 +75,7 @@ jobs:
           gradle-version: "8.13"
 
       - name: Prepare persistent APK signing key
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.PTOS_ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
@@ -91,6 +91,11 @@ jobs:
 
       - name: Build debug APK for pull-request testing
         if: github.event_name == 'pull_request'
+        env:
+          PTOS_KEYSTORE_PATH: ${{ runner.temp }}/ptos-android-signing.jks
+          PTOS_KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
+          PTOS_KEY_ALIAS: ${{ secrets.PTOS_ANDROID_KEY_ALIAS }}
+          PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
         run: gradle :app:assembleDebug
 
       - name: Determine next version from latest published release
