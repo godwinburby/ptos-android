@@ -994,7 +994,16 @@ class MainActivity : android.app.Activity() {
                 var trigger = document.getElementById('more-btn');
                 if (!menu || !trigger) return;
                 var heading = menu.querySelector('.more-menu-header');
-                if (heading) heading.innerHTML = '<div class="ptos-drawer-title">PTOS</div><div class="ptos-drawer-tagline">Plain Text OS</div>';
+                if (heading) {
+                    heading.innerHTML = '<div class="ptos-drawer-title">PTOS</div><div class="ptos-drawer-tagline">Plain Text OS</div>';
+                    var source = document.querySelector('.topbar-date .last-change');
+                    if (source) {
+                        var info = document.createElement('div');
+                        info.className = 'ptos-drawer-last-change';
+                        info.appendChild(source.cloneNode(true));
+                        heading.appendChild(info);
+                    }
+                }
                 menu.classList.add('ptos-native-drawer');
                 trigger.click();
             })();
@@ -1020,7 +1029,9 @@ class MainActivity : android.app.Activity() {
                         info.className = 'ptos-drawer-last-change';
                         header.appendChild(info);
                     }
-                    if (lastChanged.parentElement !== info) info.appendChild(lastChanged);
+                    // Clone the live label: moving the source out of the top bar
+                    // means the next drawer open can no longer recreate it.
+                    if (!info.querySelector('.last-change')) info.appendChild(lastChanged.cloneNode(true));
                 };
                 syncDrawerLastChanged();
                 if (window.MutationObserver && !window.ptosDrawerLastChangedObserver) {
