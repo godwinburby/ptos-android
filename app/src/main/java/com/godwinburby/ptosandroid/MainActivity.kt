@@ -1010,7 +1010,11 @@ class MainActivity : android.app.Activity() {
                 style.textContent = [
                     '.topbar > div:first-child{visibility:visible!important;padding-left:56px!important}',
                     '#more-btn{display:none!important}',
-                    '.topbar .brand-tag{display:none!important}',\n                    '.topbar-date .last-change{display:none!important}',\n                    '.topbar-date{grid-template-rows:auto!important}',\n                    '.more-menu-header{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:3px!important}',\n                    '.ptos-drawer-title{font-size:var(--fs-md);font-weight:800;color:var(--accent);line-height:1.2}',
+                    '.topbar .brand-tag{display:none!important}',
+                    '.topbar-date .last-change{display:none!important}',
+                    '.topbar-date{grid-template-rows:auto!important}',
+                    '.more-menu-header{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:3px!important}',
+                    '.ptos-drawer-title{font-size:var(--fs-md);font-weight:800;color:var(--accent);line-height:1.2}',
                     '.topbar > div:first-child{flex:0 1 auto!important;min-width:0!important}',
                     '.topbar-date{flex:0 1 auto!important;max-width:calc(100% - 118px)!important;font-size:var(--fs-sm)!important}',
                     '.topbar-date .last-change{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important}',
