@@ -1026,9 +1026,10 @@ class MainActivity : android.app.Activity() {
                     
                     '.more-menu-header{display:block!important;white-space:normal!important;line-height:1.25!important}',
                     '.ptos-drawer-title{display:block!important;font-size:var(--fs-md)!important;font-weight:800!important;color:var(--accent)!important;line-height:1.2!important}',
-                    '.topbar{padding-left:60px!important}',
-                    '.topbar > div:first-child{flex:0 1 auto!important;min-width:0!important;margin-left:0!important;padding-left:0!important}',
-                    '.topbar-date{flex:0 1 auto!important;max-width:calc(100% - 118px)!important;font-size:var(--fs-sm)!important}',
+                    '.topbar{display:flex!important;align-items:center!important;justify-content:space-between!important;box-sizing:border-box!important;width:100%!important;padding:12px 18px 12px 64px!important;gap:8px!important;overflow:visible!important}',
+                    '.topbar > div:first-child{display:flex!important;align-items:baseline!important;flex:0 0 auto!important;min-width:max-content!important;margin:0!important;padding:0!important;white-space:nowrap!important;transform:none!important}',
+                    '.topbar > div:last-child{display:flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 1 auto!important;min-width:0!important;max-width:none!important;margin-left:auto!important;gap:8px!important}',
+                    '.topbar-date{display:flex!important;align-items:center!important;flex:0 1 auto!important;min-width:0!important;max-width:none!important;font-size:var(--fs-sm)!important;white-space:nowrap!important;gap:6px!important}',
                     '.topbar-date .last-change{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important}',
                     '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
                     '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
