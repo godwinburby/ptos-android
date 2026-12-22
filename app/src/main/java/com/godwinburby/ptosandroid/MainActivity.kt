@@ -1005,32 +1005,44 @@ class MainActivity : android.app.Activity() {
         val view = webView ?: return
         view.evaluateJavascript("""
             (function () {
-                // Always remove the shared PTOS tagline from the Android top bar,
-                // even when the navigation stylesheet was installed on an earlier page.
-                var removeTopbarTagline = function () {
-                    document.querySelectorAll('.topbar .brand-tag').forEach(function (node) { node.remove(); });
-                };
-                removeTopbarTagline();
-                if (window.MutationObserver && !window.ptosTopbarTaglineObserver) {
-                    window.ptosTopbarTaglineObserver = new MutationObserver(removeTopbarTagline);
-                    window.ptosTopbarTaglineObserver.observe(document.documentElement, {childList:true,subtree:true});
+                // Keep PTOS branding in the top bar and move the live last-changed
+                // label into its own row so it never competes with the date or star.
+                var brandTag = document.querySelector('.topbar > div:first-child .brand-tag');
+                if (brandTag) brandTag.textContent = 'Plain Text OS';
+                var topbar = document.querySelector('.topbar');
+                var dateArea = document.querySelector('.topbar-date');
+                var lastChanged = dateArea && dateArea.querySelector('.last-change');
+                if (topbar && dateArea) {
+                    var infoRow = document.getElementById('ptos-topbar-last-change');
+                    if (!infoRow) {
+                        infoRow = document.createElement('div');
+                        infoRow.id = 'ptos-topbar-last-change';
+                        infoRow.className = 'ptos-topbar-last-change';
+                        topbar.insertAdjacentElement('afterend', infoRow);
+                    }
+                    if (lastChanged && lastChanged.parentElement !== infoRow) infoRow.appendChild(lastChanged);
+                    if (!lastChanged && !infoRow.textContent.trim()) infoRow.style.display = 'none';
+                    else infoRow.style.display = '';
                 }
                 if (document.getElementById('ptos-native-nav-style')) return;
                 var style = document.createElement('style');
                 style.id = 'ptos-native-nav-style';
                 style.textContent = [
-                    '.topbar > div:first-child{visibility:visible!important;padding-left:8px!important}',
+                    '.topbar > div:first-child{visibility:visible!important;padding:0!important}',
                     '#more-btn{display:none!important}',
-                    '.topbar .brand-tag{display:none!important}',
+                    '.topbar .brand-tag{display:block!important;font-size:var(--fs-xs)!important;color:var(--sub)!important;margin-left:0!important;white-space:nowrap!important}',
                     '.topbar > div:last-child .last-change{display:none!important}',
-                    
                     '.more-menu-header{display:block!important;white-space:normal!important;line-height:1.25!important}',
                     '.ptos-drawer-title{display:block!important;font-size:var(--fs-md)!important;font-weight:800!important;color:var(--accent)!important;line-height:1.2!important}',
-                    '.topbar{display:flex!important;align-items:center!important;justify-content:space-between!important;box-sizing:border-box!important;width:100%!important;padding:12px 18px 12px 64px!important;gap:8px!important;overflow:visible!important}',
-                    '.topbar > div:first-child{display:flex!important;align-items:baseline!important;flex:0 0 auto!important;min-width:max-content!important;margin:0!important;padding:0!important;white-space:nowrap!important;transform:none!important}',
-                    '.topbar > div:last-child{display:flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 1 auto!important;min-width:0!important;max-width:none!important;margin-left:auto!important;gap:8px!important}',
-                    '.topbar-date{display:flex!important;align-items:center!important;flex:0 1 auto!important;min-width:0!important;max-width:none!important;font-size:var(--fs-sm)!important;white-space:nowrap!important;gap:6px!important}',
-                    '.topbar-date .last-change{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important}',
+                    '.topbar{display:flex!important;align-items:center!important;justify-content:space-between!important;box-sizing:border-box!important;width:100%!important;min-height:68px!important;padding:8px 12px 8px 64px!important;gap:6px!important;overflow:visible!important}',
+                    '.topbar > div:first-child{display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;flex:0 1 auto!important;min-width:0!important;margin:0!important;white-space:nowrap!important;transform:none!important}',
+                    '.topbar > div:first-child .brand{line-height:1.05!important}',
+                    '.topbar > div:last-child{display:flex!important;align-items:center!important;justify-content:flex-end!important;flex:0 0 auto!important;min-width:0!important;margin-left:auto!important;gap:5px!important}',
+                    '.topbar-date{display:flex!important;align-items:center!important;flex:0 1 auto!important;min-width:0!important;max-width:none!important;font-size:var(--fs-sm)!important;white-space:nowrap!important;gap:4px!important}',
+                    '.topbar-date #fav-star-top{flex:0 0 30px!important;padding:0!important}',
+                    '.ptos-topbar-last-change{display:flex!important;align-items:center!important;box-sizing:border-box!important;width:100%!important;min-height:34px!important;padding:5px 14px 6px 64px!important;border-bottom:1px solid var(--border)!important;background:var(--card)!important;color:var(--sub)!important;font-size:var(--fs-xs)!important;line-height:1.35!important;white-space:normal!important;overflow-wrap:anywhere!important}',
+                    '.ptos-topbar-last-change .last-change{display:block!important;max-width:100%!important;overflow:visible!important;text-overflow:clip!important}',
+                    '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
                     '.ptos-drawer-tagline{display:block!important;font-size:var(--fs-xs)!important;font-weight:500!important;color:var(--sub)!important;line-height:1.3!important;margin-top:3px!important}',
                     '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
                     '#more-menu.ptos-native-drawer .more-menu-content{width:min(340px,86vw)!important;max-width:86vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
@@ -1087,28 +1099,23 @@ class MainActivity : android.app.Activity() {
         val menuButton = Button(this).apply {
             text = "☰"
             textSize = 25f
-            // Start with a visible dark icon; the page's actual PTOS theme (not
-            // Android's system theme) determines the final contrast colour.
-            setTextColor(Color.rgb(35, 40, 50))
-            setBackgroundColor(Color.TRANSPARENT)
+            setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.rgb(79, 107, 237))
+            }
             contentDescription = "Open PTOS navigation menu"
             setPadding(0, 0, 0, 0)
+            elevation = dp(8).toFloat()
+            isAllCaps = false
             setOnClickListener { openNativeDrawer() }
         }
-        root.addView(menuButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.START).apply {
-            leftMargin = dp(4)
-            topMargin = dp(2)
+        root.addView(menuButton, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.START).apply {
+            leftMargin = dp(6)
+            topMargin = dp(8)
         })
-        view.evaluateJavascript(
-            "getComputedStyle(document.body).color",
-        ) { encoded ->
-            val rgb = Regex("\\d+").findAll(encoded).mapNotNull { it.value.toIntOrNull() }.toList()
-            if (rgb.size >= 3) {
-                val pageTextColor = Color.rgb(rgb[0], rgb[1], rgb[2])
-                val luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255.0
-                menuButton.setTextColor(if (luminance < 0.5) pageTextColor else Color.WHITE)
-            }
-        }
+        // Keep the native menu affordance high-contrast in both PTOS themes.
     }
 
     private fun startPythonServer(workspacePath: String) {
