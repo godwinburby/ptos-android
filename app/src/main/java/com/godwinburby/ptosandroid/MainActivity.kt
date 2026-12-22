@@ -1010,8 +1010,51 @@ class MainActivity : android.app.Activity() {
                     '#more-btn{display:none!important}',
                     '#more-menu.ptos-native-drawer{justify-content:flex-start!important;align-items:stretch!important}',
                     '#more-menu.ptos-native-drawer .more-menu-content{width:min(340px,86vw)!important;max-width:86vw!important;height:100vh!important;max-height:100vh!important;margin:0 auto 0 0!important;border-radius:0!important;padding-top:calc(env(safe-area-inset-top,0px) + 8px)!important;padding-bottom:calc(env(safe-area-inset-bottom,0px) + 12px)!important;overflow-y:auto!important}',
-                    '#more-menu.ptos-native-drawer .more-menu-overlay{background:rgba(0,0,0,.48)!important}'
+                    '#more-menu.ptos-native-drawer .more-menu-overlay{background:rgba(0,0,0,.48)!important}',
+                    '#ptos-native-drawer-controls{padding:12px 16px 14px;border-bottom:1px solid var(--border);margin-bottom:4px}',
+                    '#ptos-native-drawer-controls .ptos-theme-row{display:flex;gap:6px;margin-bottom:10px}',
+                    '#ptos-native-drawer-controls .ptos-theme-row button{flex:1;padding:7px 2px;border:1px solid var(--border);border-radius:7px;background:var(--card);color:var(--text);font-size:12px;font-weight:600}',
+                    '#ptos-native-drawer-controls .ptos-theme-row button.active{background:var(--bg);border-color:var(--accent);color:var(--accent)}',
+                    '#ptos-native-drawer-controls .ptos-scale-row{display:flex;align-items:center;gap:8px}',
+                    '#ptos-native-drawer-controls .ptos-scale-row button{flex:1;padding:7px 2px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);font-size:14px;font-weight:700}'
                 ].join('');
+                var addControls = function () {
+                    var content = document.querySelector('#more-menu .more-menu-content');
+                    if (!content || content.querySelector('#ptos-native-drawer-controls')) return;
+                    var controls = document.createElement('div');
+                    controls.id = 'ptos-native-drawer-controls';
+                    controls.innerHTML =
+                        '<div class="ptos-theme-row">' +
+                        '<button type="button" data-ptos-theme="auto" onclick="window.applyTheme(\'auto\');window.ptosUpdateDrawerControls()">Auto</button>' +
+                        '<button type="button" data-ptos-theme="light" onclick="window.applyTheme(\'light\');window.ptosUpdateDrawerControls()">Light</button>' +
+                        '<button type="button" data-ptos-theme="dark" onclick="window.applyTheme(\'dark\');window.ptosUpdateDrawerControls()">Dark</button>' +
+                        '</div>' +
+                        '<div class="ptos-scale-row">' +
+                        '<button type="button" onclick="stepUiScale(-1);window.ptosUpdateDrawerControls()" title="Smaller display">A−</button>' +
+                        '<span id="ptos-drawer-scale-label" style="min-width:42px;text-align:center;font-size:12px;color:var(--sub);font-weight:600">100%</span>' +
+                        '<button type="button" onclick="stepUiScale(1);window.ptosUpdateDrawerControls()" title="Larger display">A+</button>' +
+                        '</div>';
+                    var header = content.querySelector('.more-menu-header');
+                    if (header && header.nextSibling) content.insertBefore(controls, header.nextSibling);
+                    else content.insertBefore(controls, content.firstChild);
+                };
+                window.ptosUpdateDrawerControls = function () {
+                    var theme = 'auto';
+                    var scale = 1;
+                    try {
+                        theme = localStorage.getItem('ptos-theme') || 'auto';
+                        scale = parseFloat(localStorage.getItem('ptos.uiScale')) || 1;
+                    } catch (e) {}
+                    document.querySelectorAll('#ptos-native-drawer-controls [data-ptos-theme]').forEach(function (button) {
+                        button.classList.toggle('active', button.getAttribute('data-ptos-theme') === theme);
+                    });
+                    var label = document.getElementById('ptos-drawer-scale-label');
+                    if (label) label.textContent = Math.round(scale * 100) + '%';
+                };
+                addControls();
+                if (window.MutationObserver) {
+                    new MutationObserver(addControls).observe(document.body, {childList:true,subtree:true});
+                }
                 document.head.appendChild(style);
             })();
         """.trimIndent(), null)
