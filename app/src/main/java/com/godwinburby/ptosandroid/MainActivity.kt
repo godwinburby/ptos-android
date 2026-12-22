@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.app.AlertDialog
+import android.app.Dialog
 import android.Manifest
 import android.content.pm.PackageManager
 import android.app.DownloadManager
@@ -12,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -35,6 +37,7 @@ import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.text.method.HideReturnsTransformationMethod
 import android.view.ViewGroup
+import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -58,6 +61,7 @@ class MainActivity : android.app.Activity() {
     private val monitorHandler = Handler(Looper.getMainLooper())
     private val monitorInFlight = AtomicBoolean(false)
     private var webView: WebView? = null
+    private var nativeDrawer: Dialog? = null
     private var systemBarsRoot: FrameLayout? = null
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     @Volatile private var webAuthUsername: String? = null
@@ -978,6 +982,158 @@ class MainActivity : android.app.Activity() {
         setContentView(layout)
     }
 
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun openNativeDrawer() {
+        val view = webView ?: return
+        val script = """
+            (function () {
+                var root = document.getElementById('more-menu-content');
+                if (!root) return '[]';
+                var links = Array.from(root.querySelectorAll('a.more-menu-item'));
+                var result = [];
+                Array.from(root.children).forEach(function (node) {
+                    if (node.classList.contains('more-menu-section')) {
+                        result.push({type:'section', label:node.textContent.trim()});
+                    } else if (node.matches('a.more-menu-item')) {
+                        result.push({
+                            type:'item',
+                            label:node.innerText.trim(),
+                            index:links.indexOf(node),
+                            active:node.classList.contains('active')
+                        });
+                    }
+                });
+                return JSON.stringify(result);
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(script) { encoded ->
+            try {
+                val jsonText = org.json.JSONTokener(encoded).nextValue() as? String ?: return@evaluateJavascript
+                showNativeDrawer(org.json.JSONArray(jsonText))
+            } catch (error: Exception) {
+                Toast.makeText(this, "PTOS menu could not be opened.", Toast.LENGTH_SHORT).show()
+                android.util.Log.e("PTOSNativeMenu", "Could not read the existing More menu", error)
+            }
+        }
+    }
+
+    private fun showNativeDrawer(items: org.json.JSONArray) {
+        nativeDrawer?.dismiss()
+        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val surface = if (dark) Color.rgb(25, 28, 36) else Color.WHITE
+        val primary = if (dark) Color.WHITE else Color.rgb(28, 31, 38)
+        val secondary = if (dark) Color.rgb(170, 178, 192) else Color.rgb(105, 112, 124)
+        val accent = if (dark) Color.rgb(145, 165, 255) else Color.rgb(79, 107, 237)
+
+        val dialog = Dialog(this)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(12), dp(16))
+            setBackgroundColor(surface)
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(8), dp(4), dp(16))
+        }
+        header.addView(TextView(this).apply {
+            text = "PTOS"
+            textSize = 22f
+            setTextColor(primary)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        header.addView(Button(this).apply {
+            text = "✕"
+            textSize = 18f
+            setTextColor(secondary)
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        panel.addView(header)
+
+        val scroll = ScrollView(this)
+        val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (i in 0 until items.length()) {
+            val item = items.optJSONObject(i) ?: continue
+            val label = item.optString("label")
+            if (item.optString("type") == "section") {
+                menu.addView(TextView(this).apply {
+                    text = label.uppercase()
+                    textSize = 11f
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD
+                    setTextColor(secondary)
+                    setPadding(dp(8), dp(18), dp(8), dp(7))
+                })
+            } else {
+                val linkIndex = item.optInt("index", -1)
+                menu.addView(TextView(this).apply {
+                    text = label
+                    textSize = 15f
+                    setTextColor(if (item.optBoolean("active")) accent else primary)
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), 0, dp(8), 0)
+                    minHeight = dp(48)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        dialog.dismiss()
+                        webView?.evaluateJavascript(
+                            "(function(){var a=document.querySelectorAll('#more-menu-content a.more-menu-item')[$linkIndex];if(a)a.click();})()",
+                            null
+                        )
+                    }
+                })
+            }
+        }
+        scroll.addView(menu)
+        panel.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        dialog.setContentView(panel)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(surface))
+            setLayout(dp(320), ViewGroup.LayoutParams.MATCH_PARENT)
+            setGravity(Gravity.START or Gravity.TOP)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            attributes = attributes.apply { dimAmount = 0.35f }
+        }
+        dialog.setOnDismissListener { if (nativeDrawer === dialog) nativeDrawer = null }
+        nativeDrawer = dialog
+        dialog.show()
+        dialog.window?.setLayout(dp(320), ViewGroup.LayoutParams.MATCH_PARENT)
+        dialog.window?.setGravity(Gravity.START or Gravity.TOP)
+    }
+
+    private fun installNativeMobileNavigation(root: FrameLayout) {
+        val view = webView ?: return
+        view.evaluateJavascript("""
+            (function () {
+                if (document.getElementById('ptos-native-nav-style')) return;
+                var style = document.createElement('style');
+                style.id = 'ptos-native-nav-style';
+                style.textContent = '.topbar > div:first-child{visibility:hidden!important}#more-btn{display:none!important}';
+                document.head.appendChild(style);
+            })();
+        """.trimIndent(), null)
+        val menuButton = Button(this).apply {
+            text = "☰"
+            textSize = 25f
+            setTextColor(if ((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES) Color.WHITE else Color.rgb(35, 40, 50))
+            setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = "Open PTOS navigation menu"
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { openNativeDrawer() }
+        }
+        root.addView(menuButton, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.TOP or Gravity.START).apply {
+            leftMargin = dp(4)
+            topMargin = dp(2)
+        })
+    }
+
     private fun startPythonServer(workspacePath: String) {
         if (serverStarted) return
         serverStarted = true
@@ -1176,6 +1332,17 @@ class MainActivity : android.app.Activity() {
                                     })();
                                 """.trimIndent()
                                 view.evaluateJavascript(blobDownloadHook, null)
+                                view.evaluateJavascript("""
+                                    (function () {
+                                        var style = document.getElementById('ptos-native-nav-style');
+                                        if (!style) {
+                                            style = document.createElement('style');
+                                            style.id = 'ptos-native-nav-style';
+                                            style.textContent = '.topbar > div:first-child{visibility:hidden!important}#more-btn{display:none!important}';
+                                            document.head.appendChild(style);
+                                        }
+                                    })();
+                                """.trimIndent(), null)
                             }
                         }
 
@@ -1297,6 +1464,7 @@ class MainActivity : android.app.Activity() {
                         )
                     }
                     systemBarsRoot = contentRoot
+                    installNativeMobileNavigation(contentRoot)
                     setContentView(contentRoot)
                     applySystemBarTheme()
                     contentRoot.requestApplyInsets()
@@ -1370,6 +1538,10 @@ class MainActivity : android.app.Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (nativeDrawer?.isShowing == true) {
+            nativeDrawer?.dismiss()
+            return
+        }
         val current = webView
         if (current != null && current.canGoBack()) {
             current.goBack()
