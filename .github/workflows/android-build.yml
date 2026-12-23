@@ -5,10 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    # A PTOS-only submodule update is committed directly to main and released
-    # by the push workflow. PR checks are for Android-owned changes.
-    paths-ignore:
-      - 'vendor/ptos/**'
+    # Run regression tests and a debug APK build for Android changes and
+    # PTOS submodule updates. Signed releases remain restricted to pushes to main.
   workflow_dispatch:
 
 permissions:
