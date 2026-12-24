@@ -1067,6 +1067,17 @@ class MainActivity : android.app.Activity() {
                                 super.onPageFinished(view, url)
                                 val token = uiBridgeToken ?: return
                                 if (!url.startsWith("http://127.0.0.1:$port/")) return
+                                // The WebView is already inset below Android's status bar.
+                                // Avoid applying the browser safe-area inset a second time to the drawer.
+                                view.evaluateJavascript("""
+                                    (function () {
+                                        if (document.getElementById('ptos-android-drawer-inset')) return;
+                                        var style = document.createElement('style');
+                                        style.id = 'ptos-android-drawer-inset';
+                                        style.textContent = '@media (max-width: 767px) { #more-menu .more-menu-content { padding-top: 8px !important; } }';
+                                        document.head.appendChild(style);
+                                    })();
+                                """.trimIndent(), null)
                                 val hook = """
                                     (function () {
                                         if (window.__ptosPrefsBridgeInstalled) return;
@@ -1076,9 +1087,9 @@ class MainActivity : android.app.Activity() {
                                         try {
                                             var currentTheme = storage.getItem("ptos-theme");
                                             if (currentTheme === "dark" || currentTheme === "light" || currentTheme === "auto") {
-                                                window.PTOSNativePrefs.setPreference("ptos-theme", currentTheme, token);
+                                                window.PTOSNativePrefsBridge.setPreference("ptos-theme", currentTheme, token);
                                             } else {
-                                                window.PTOSNativePrefs.removePreference("ptos-theme", token);
+                                                window.PTOSNativePrefsBridge.removePreference("ptos-theme", token);
                                             }
                                         } catch (e) {}
                                         var proto = Storage.prototype;
@@ -1087,13 +1098,13 @@ class MainActivity : android.app.Activity() {
                                         proto.setItem = function (key, value) {
                                             originalSet.call(this, key, value);
                                             if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
-                                                try { window.PTOSNativePrefs.setPreference(key, String(value), token); } catch (e) {}
+                                                try { window.PTOSNativePrefsBridge.setPreference(key, String(value), token); } catch (e) {}
                                             }
                                         };
                                         proto.removeItem = function (key) {
                                             originalRemove.call(this, key);
                                             if (this === storage && (key === "ptos-theme" || key === "ptos.uiScale")) {
-                                                try { window.PTOSNativePrefs.removePreference(key, token); } catch (e) {}
+                                                try { window.PTOSNativePrefsBridge.removePreference(key, token); } catch (e) {}
                                             }
                                         };
                                     })();
