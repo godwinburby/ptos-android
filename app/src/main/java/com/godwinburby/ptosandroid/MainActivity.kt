@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.app.AlertDialog
-import android.app.Dialog
 import android.Manifest
 import android.content.pm.PackageManager
 import android.app.DownloadManager
@@ -982,8 +981,6 @@ class MainActivity : android.app.Activity() {
     }
 
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
     private fun startPythonServer(workspacePath: String) {
         if (serverStarted) return
         serverStarted = true
@@ -1070,10 +1067,6 @@ class MainActivity : android.app.Activity() {
                                 super.onPageFinished(view, url)
                                 val token = uiBridgeToken ?: return
                                 if (!url.startsWith("http://127.0.0.1:$port/")) return
-                                // The initial WebView load starts from a bootstrap page and then
-                                // redirects to PTOS. Install native navigation only after the real
-                                // PTOS document has finished loading; each later page gets the
-                                // document-scoped style/script again.
                                 val hook = """
                                     (function () {
                                         if (window.__ptosPrefsBridgeInstalled) return;
