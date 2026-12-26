@@ -1015,9 +1015,9 @@ class MainActivity : android.app.Activity() {
             setPadding(dp(28), dp(40), dp(28), dp(28))
             setBackgroundColor(background)
         }
-        val iconSize = dp(116)
+        val iconSize = dp(180)
         content.addView(android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.ptos_launcher)
+            setImageResource(R.mipmap.ic_launcher)
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             contentDescription = "PTOS"
         }, LinearLayout.LayoutParams(iconSize, iconSize).apply {
