@@ -946,14 +946,14 @@ class MainActivity : android.app.Activity() {
         }
     }
 
-    private fun showErrorScreen(details: String) {
+    private fun showErrorScreen(details: String, retryAction: (() -> Unit)? = null) {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 48, 32, 32)
         }
         layout.addView(TextView(this).apply { text = "PTOS could not start"; textSize = 22f })
         layout.addView(TextView(this).apply {
-            text = "Copy the complete diagnostic below and send it to ChatGPT."
+            text = "Your workspace has not been reset. If another PTOS instance is using it, close that instance before retrying."
             textSize = 15f
             setPadding(0, 16, 0, 16)
         })
@@ -965,6 +965,19 @@ class MainActivity : android.app.Activity() {
         }
         layout.addView(ScrollView(this).apply { addView(errorText) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (retryAction != null) {
+            layout.addView(Button(this).apply {
+                text = "Retry PTOS"
+                setOnClickListener {
+                    setContentView(TextView(this@MainActivity).apply {
+                        text = "Retrying PTOS startup…"
+                        textSize = 18f
+                        setPadding(40, 80, 40, 40)
+                    })
+                    retryAction()
+                }
+            })
+        }
         layout.addView(Button(this).apply {
             text = "Copy complete error"
             setOnClickListener {
@@ -978,6 +991,24 @@ class MainActivity : android.app.Activity() {
             setOnClickListener { showStartupScreen() }
         })
         setContentView(layout)
+    }
+
+    private fun showWebViewLoadError(details: String) {
+        if (isFinishing || isDestroyed) return
+        serverStarted = false
+        monitorHandler.removeCallbacks(healthMonitor)
+        webView?.stopLoading()
+        webView?.destroy()
+        webView = null
+        val workspacePath = activeWorkspacePath
+        showErrorScreen(
+            "Android's WebView could not load the PTOS page.\n\n$details\n\n" +
+                "The local PTOS server may still be running; retrying reconnects to it. " +
+                "Your workspace files have not been recreated or changed."
+        ) {
+            if (workspacePath.isNotBlank()) startPythonServer(workspacePath)
+            else showStartupScreen()
+        }
     }
 
 
@@ -1002,6 +1033,32 @@ class MainActivity : android.app.Activity() {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         webViewClient = object : WebViewClient() {
+                            override fun onReceivedError(
+                                view: WebView,
+                                request: android.webkit.WebResourceRequest,
+                                error: android.webkit.WebResourceError
+                            ) {
+                                super.onReceivedError(view, request, error)
+                                if (!request.isForMainFrame) return
+                                val description = error.description?.toString()
+                                    ?.takeIf { it.isNotBlank() } ?: "Unknown page-load error."
+                                showWebViewLoadError(description)
+                            }
+
+                            override fun onReceivedHttpError(
+                                view: WebView,
+                                request: android.webkit.WebResourceRequest,
+                                errorResponse: android.webkit.WebResourceResponse
+                            ) {
+                                super.onReceivedHttpError(view, request, errorResponse)
+                                if (!request.isForMainFrame || errorResponse.statusCode < 400 ||
+                                    errorResponse.statusCode == 401) return
+                                showWebViewLoadError(
+                                    "PTOS returned HTTP ${errorResponse.statusCode} " +
+                                        errorResponse.reasonPhrase.orEmpty()
+                                )
+                            }
+
                             override fun onReceivedHttpAuthRequest(
                                 view: WebView,
                                 handler: android.webkit.HttpAuthHandler,
@@ -1320,7 +1377,9 @@ class MainActivity : android.app.Activity() {
             } catch (error: Throwable) {
                 serverStarted = false
                 val details = "PTOS Android startup failed\n\n" + error.toString() + "\n\n" + error.stackTraceToString()
-                runOnUiThread { showErrorScreen(details) }
+                runOnUiThread {
+                    showErrorScreen(details) { startPythonServer(workspacePath) }
+                }
             }
         }
     }
