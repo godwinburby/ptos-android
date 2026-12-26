@@ -265,3 +265,42 @@ def test_auth_setup_hashes_credentials_and_enables_auth_atomically(
     assert config["auth"]["username"] == "new-user"
     assert config["auth"]["password"] == "pbkdf2$test-hash-of-new-password"
     assert adapter.get_auth_status(str(workspace)) == "enabled"
+
+
+
+def test_main_activity_handles_webview_navigation_failures():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    assert "override fun onReceivedError(" in main_activity
+    assert "request.isForMainFrame" in main_activity
+    assert "override fun onReceivedHttpError(" in main_activity
+    assert "errorResponse.statusCode < 400" in main_activity
+    assert "errorResponse.statusCode == 401" in main_activity
+    assert "showWebViewLoadError(" in main_activity
+
+
+def test_android_startup_error_screen_offers_retry():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    assert 'text = "Retry PTOS"' in main_activity
+    assert "showErrorScreen(details) { startPythonServer(workspacePath) }" in main_activity
