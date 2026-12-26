@@ -1015,7 +1015,7 @@ class MainActivity : android.app.Activity() {
             setPadding(dp(28), dp(40), dp(28), dp(28))
             setBackgroundColor(background)
         }
-        val iconSize = dp(180)
+        val iconSize = dp(144)
         content.addView(android.widget.ImageView(this).apply {
             setImageResource(R.mipmap.ic_launcher)
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER

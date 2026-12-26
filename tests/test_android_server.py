@@ -327,7 +327,7 @@ def test_android_shows_loading_screen_before_workspace_startup():
     assert "showLoadingScreen(message: String)" in main_activity
     assert "ProgressBar(this)" in main_activity
     assert "R.mipmap.ic_launcher" in main_activity
-    assert "val iconSize = dp(180)" in main_activity
+    assert "val iconSize = dp(144)" in main_activity
     assert 'text = "Your personal workspace"' in main_activity
     assert 'text = "View startup diagnostics"' in main_activity
     assert "visibility = android.view.View.GONE" in main_activity
