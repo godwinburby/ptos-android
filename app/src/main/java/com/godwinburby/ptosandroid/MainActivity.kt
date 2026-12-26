@@ -76,6 +76,7 @@ class MainActivity : android.app.Activity() {
     private val startupDiagnosticLines = mutableListOf<String>()
     @Volatile private var startupStatusView: TextView? = null
     @Volatile private var startupDetailsView: TextView? = null
+    @Volatile private var startupDiagnosticsContainer: ScrollView? = null
     @Volatile private var startupStartedAt = 0L
 
     private inner class StartupProgressBridge {
@@ -1005,37 +1006,67 @@ class MainActivity : android.app.Activity() {
             Configuration.UI_MODE_NIGHT_YES
         val background = if (darkMode) Color.rgb(16, 18, 24) else Color.WHITE
         val foreground = if (darkMode) Color.WHITE else Color.rgb(25, 25, 25)
-        val secondary = if (darkMode) Color.rgb(190, 195, 205) else Color.rgb(75, 75, 75)
-        val layout = LinearLayout(this).apply {
+        val secondary = if (darkMode) Color.rgb(175, 184, 198) else Color.rgb(90, 98, 110)
+        fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 36, 28, 24)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(28), dp(40), dp(28), dp(28))
             setBackgroundColor(background)
         }
-        layout.addView(TextView(this).apply {
+        val iconSize = dp(116)
+        content.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ptos_launcher)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "PTOS"
+        }, LinearLayout.LayoutParams(iconSize, iconSize).apply {
+            bottomMargin = dp(18)
+        })
+        content.addView(TextView(this).apply {
             text = "PTOS"
-            textSize = 26f
+            textSize = 28f
             setTextColor(foreground)
             gravity = Gravity.CENTER
         })
-        layout.addView(android.widget.ProgressBar(this).apply { isIndeterminate = true },
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = 20 })
+        content.addView(TextView(this).apply {
+            text = "Your personal workspace"
+            textSize = 13f
+            setTextColor(secondary)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, dp(18))
+        })
+        content.addView(android.widget.ProgressBar(this).apply {
+            isIndeterminate = true
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL })
         val statusView = TextView(this).apply {
             text = message
             textSize = 16f
             setTextColor(foreground)
             gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 12)
+            setPadding(0, dp(16), 0, dp(20))
         }
         startupStatusView = statusView
-        layout.addView(statusView)
-        layout.addView(TextView(this).apply {
-            text = "Startup diagnostics"
+        content.addView(statusView)
+
+        val diagnosticsContainer = ScrollView(this).apply {
+            visibility = android.view.View.GONE
+            isFillViewport = true
+            setBackgroundColor(if (darkMode) Color.rgb(27, 32, 42) else Color.rgb(245, 247, 250))
+        }
+        startupDiagnosticsContainer = diagnosticsContainer
+        val diagnosticsContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        diagnosticsContent.addView(TextView(this).apply {
+            text = "Startup details"
             textSize = 14f
             setTextColor(foreground)
-            setPadding(0, 12, 0, 8)
+            setPadding(0, 0, 0, dp(8))
         })
         val detailsView = TextView(this).apply {
             text = synchronized(startupDiagnosticLines) { startupDiagnosticLines.joinToString("\n") }
@@ -1043,20 +1074,48 @@ class MainActivity : android.app.Activity() {
             setTextColor(secondary)
             typeface = android.graphics.Typeface.MONOSPACE
             setTextIsSelectable(true)
-            setPadding(12, 12, 12, 12)
         }
         startupDetailsView = detailsView
-        layout.addView(ScrollView(this).apply { addView(detailsView) },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        layout.addView(Button(this).apply {
+        diagnosticsContent.addView(detailsView)
+        diagnosticsContent.addView(Button(this).apply {
             text = "Copy diagnostics"
             setOnClickListener { copyStartupDiagnostics() }
         }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = 12 })
-        setContentView(layout)
+        ).apply { topMargin = dp(10) })
+        diagnosticsContainer.addView(diagnosticsContent)
+        content.addView(diagnosticsContainer, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(220)
+        ).apply { bottomMargin = dp(12) })
+
+        content.addView(Button(this).apply {
+            text = "View startup diagnostics"
+            setOnClickListener {
+                val expanded = diagnosticsContainer.visibility != android.view.View.VISIBLE
+                diagnosticsContainer.visibility = if (expanded) {
+                    android.view.View.VISIBLE
+                } else {
+                    android.view.View.GONE
+                }
+                text = if (expanded) "Hide startup diagnostics" else "View startup diagnostics"
+            }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        val root = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(background)
+            addView(content, ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.MATCH_PARENT
+            ))
+        }
+        setContentView(root)
     }
+
 
     private fun showErrorScreen(details: String, retryAction: (() -> Unit)? = null) {
         val layout = LinearLayout(this).apply {

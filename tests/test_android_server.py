@@ -326,6 +326,12 @@ def test_android_shows_loading_screen_before_workspace_startup():
     assert 'showLoadingScreen("Checking PTOS workspace…")' in on_create
     assert "showLoadingScreen(message: String)" in main_activity
     assert "ProgressBar(this)" in main_activity
+    assert "R.drawable.ptos_launcher" in main_activity
+    assert 'text = "Your personal workspace"' in main_activity
+    assert 'text = "View startup diagnostics"' in main_activity
+    assert "visibility = android.view.View.GONE" in main_activity
+    assert "Hide startup diagnostics" in main_activity
+    assert 'text = "Copy diagnostics"' in main_activity
     assert 'showLoadingScreen("Starting PTOS services…")' in main_activity
 
 
