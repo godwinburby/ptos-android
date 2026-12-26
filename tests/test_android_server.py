@@ -364,3 +364,35 @@ def test_android_startup_diagnostics_cover_native_and_python_stages():
         assert f'"{stage}"' in adapter
     assert "duration_ms=" in main_activity
     assert "duration_ms=" in adapter
+    assert "StartupProgressBridge" in main_activity
+    assert 'text = "Copy diagnostics"' in main_activity
+    assert "startupDiagnosticsText()" in main_activity
+    assert "progress_callback.onStage(stage, status, duration_ms)" in adapter
+    assert "def start_server(data_dir, progress_callback=None):" in adapter
+
+
+
+def test_startup_log_reports_progress_without_breaking_when_callback_fails(adapter, capsys):
+    class Callback:
+        def __init__(self):
+            self.events = []
+
+        def onStage(self, stage, status, duration_ms):
+            self.events.append((stage, status, duration_ms))
+
+    callback = Callback()
+    adapter._startup_log("startup_backup", progress_callback=callback)
+    adapter._startup_log("startup_backup", "finished", 0.0, callback)
+
+    assert [event[:2] for event in callback.events] == [
+        ("startup_backup", "started"),
+        ("startup_backup", "finished"),
+    ]
+    assert all(event[2] >= 0 for event in callback.events)
+    assert "PTOS_ANDROID_STARTUP stage=startup_backup" in capsys.readouterr().out
+
+    class BrokenCallback:
+        def onStage(self, stage, status, duration_ms):
+            raise RuntimeError("UI was already closed")
+
+    adapter._startup_log("still_safe", progress_callback=BrokenCallback())

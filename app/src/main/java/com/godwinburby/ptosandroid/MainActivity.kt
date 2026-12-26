@@ -73,6 +73,17 @@ class MainActivity : android.app.Activity() {
     private var pythonModule: PyObject? = null
     @Volatile private var authCheckInProgress = false
     @Volatile private var authSetupDialogShowing = false
+    private val startupDiagnosticLines = mutableListOf<String>()
+    @Volatile private var startupStatusView: TextView? = null
+    @Volatile private var startupDetailsView: TextView? = null
+    @Volatile private var startupStartedAt = 0L
+
+    private inner class StartupProgressBridge {
+        fun onStage(stage: String, status: String, durationMs: Int) {
+            val detail = if (status == "finished") "$stage — ${durationMs} ms" else "$stage — running"
+            appendStartupDiagnostic(detail, stage.replace('_', ' ') + if (status == "finished") " completed" else "…")
+        }
+    }
 
     private val healthMonitor = object : Runnable {
         override fun run() {
@@ -306,6 +317,7 @@ class MainActivity : android.app.Activity() {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         applySystemBarTheme()
+        startupStartedAt = SystemClock.elapsedRealtime()
         logStartupStage("activity_created")
         showLoadingScreen("Checking PTOS workspace…")
         measureStartupStage("workspace_validation") {
@@ -960,37 +972,89 @@ class MainActivity : android.app.Activity() {
         }
     }
 
+    private fun appendStartupDiagnostic(detail: String, status: String? = null) {
+        synchronized(startupDiagnosticLines) { startupDiagnosticLines.add(detail) }
+        runOnUiThread {
+            status?.let { startupStatusView?.text = it }
+            startupDetailsView?.text = synchronized(startupDiagnosticLines) {
+                startupDiagnosticLines.joinToString("\n")
+            }
+        }
+    }
+
+    private fun startupDiagnosticsText(): String {
+        val elapsed = if (startupStartedAt > 0L) SystemClock.elapsedRealtime() - startupStartedAt else 0L
+        val lines = synchronized(startupDiagnosticLines) { startupDiagnosticLines.toList() }
+        return buildString {
+            appendLine("PTOS Android startup diagnostics")
+            appendLine("Total elapsed: ${elapsed} ms")
+            appendLine()
+            lines.forEach { appendLine(it) }
+        }
+    }
+
+    private fun copyStartupDiagnostics() {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("PTOS startup diagnostics", startupDiagnosticsText()))
+        Toast.makeText(this, "Startup diagnostics copied. Paste them into ChatGPT.", Toast.LENGTH_LONG).show()
+    }
+
     private fun showLoadingScreen(message: String) {
         if (isFinishing || isDestroyed) return
         val darkMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val background = if (darkMode) Color.rgb(16, 18, 24) else Color.WHITE
         val foreground = if (darkMode) Color.WHITE else Color.rgb(25, 25, 25)
+        val secondary = if (darkMode) Color.rgb(190, 195, 205) else Color.rgb(75, 75, 75)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(40, 48, 40, 48)
+            setPadding(28, 36, 28, 24)
             setBackgroundColor(background)
         }
         layout.addView(TextView(this).apply {
             text = "PTOS"
-            textSize = 28f
+            textSize = 26f
             setTextColor(foreground)
             gravity = Gravity.CENTER
         })
-        layout.addView(android.widget.ProgressBar(this).apply {
-            isIndeterminate = true
-        }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = 28 })
-        layout.addView(TextView(this).apply {
+        layout.addView(android.widget.ProgressBar(this).apply { isIndeterminate = true },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = 20 })
+        val statusView = TextView(this).apply {
             text = message
             textSize = 16f
             setTextColor(foreground)
             gravity = Gravity.CENTER
-            setPadding(0, 20, 0, 0)
+            setPadding(0, 16, 0, 12)
+        }
+        startupStatusView = statusView
+        layout.addView(statusView)
+        layout.addView(TextView(this).apply {
+            text = "Startup diagnostics"
+            textSize = 14f
+            setTextColor(foreground)
+            setPadding(0, 12, 0, 8)
         })
+        val detailsView = TextView(this).apply {
+            text = synchronized(startupDiagnosticLines) { startupDiagnosticLines.joinToString("\n") }
+            textSize = 12f
+            setTextColor(secondary)
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(12, 12, 12, 12)
+        }
+        startupDetailsView = detailsView
+        layout.addView(ScrollView(this).apply { addView(detailsView) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        layout.addView(Button(this).apply {
+            text = "Copy diagnostics"
+            setOnClickListener { copyStartupDiagnostics() }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = 12 })
         setContentView(layout)
     }
 
@@ -1075,7 +1139,7 @@ class MainActivity : android.app.Activity() {
                 }
                 pythonModule = module
                 val port = measureStartupStage("flask_start_and_health_check") {
-                    startAndVerifyFlaskServer(module, workspacePath)
+                    startAndVerifyFlaskServer(module, workspacePath, StartupProgressBridge())
                 }
                 // Schedule reminders using PTOS's own parser/config. Android owns delivery
                 // after this point, even when the Activity and Flask server are stopped.
@@ -1543,11 +1607,19 @@ class MainActivity : android.app.Activity() {
 
     // Startup and recovery share the same bounded retry path. Every failed attempt
     // is stopped before retrying; no workspace files are reset, migrated or recreated.
-    private fun startAndVerifyFlaskServer(module: PyObject, workspacePath: String): Int {
+    private fun startAndVerifyFlaskServer(
+        module: PyObject,
+        workspacePath: String,
+        progressCallback: StartupProgressBridge? = null
+    ): Int {
         var lastFailure: Throwable? = null
         for (attempt in 1..3) {
             try {
-                val port = module.callAttr("start_server", workspacePath).toInt()
+                val port = if (progressCallback != null) {
+                    module.callAttr("start_server", workspacePath, progressCallback).toInt()
+                } else {
+                    module.callAttr("start_server", workspacePath).toInt()
+                }
                 if (waitForServerHealthy(port)) return port
                 throw IllegalStateException(
                     "Flask did not answer its health endpoint on loopback port $port."
@@ -1569,17 +1641,21 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun logStartupStage(stage: String) {
-        Log.i("PTOSStartup", "stage=" + stage + " elapsed_ms=" + SystemClock.elapsedRealtime())
+        val elapsed = SystemClock.elapsedRealtime()
+        Log.i("PTOSStartup", "stage=" + stage + " elapsed_ms=" + elapsed)
+        appendStartupDiagnostic("$stage — ${elapsed} ms elapsed")
     }
 
     private inline fun <T> measureStartupStage(stage: String, block: () -> T): T {
         val startedAt = SystemClock.elapsedRealtime()
         Log.i("PTOSStartup", "stage=" + stage + " status=started elapsed_ms=" + startedAt)
+        appendStartupDiagnostic("$stage — running", stage.replace('_', ' ') + "…")
         try {
             return block()
         } finally {
             val duration = SystemClock.elapsedRealtime() - startedAt
             Log.i("PTOSStartup", "stage=" + stage + " status=finished duration_ms=" + duration)
+            appendStartupDiagnostic("$stage — ${duration} ms")
         }
     }
 

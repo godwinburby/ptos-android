@@ -20,16 +20,21 @@ _workspace = None
 _backup_lock = threading.Lock()
 
 
-def _startup_log(stage, status="started", started_at=None):
-    """Emit a timestamped startup marker visible in Android's Python log."""
-    duration = ""
-    if started_at is not None:
-        duration = f" duration_ms={int((time.monotonic() - started_at) * 1000)}"
+def _startup_log(stage, status="started", started_at=None, progress_callback=None):
+    """Emit a startup marker to Android logs and, when supplied, the native UI."""
+    duration_ms = int((time.monotonic() - started_at) * 1000) if started_at is not None else 0
+    duration = f" duration_ms={duration_ms}" if started_at is not None else ""
     print(
         f"PTOS_ANDROID_STARTUP stage={stage} status={status} "
         f"monotonic={time.monotonic():.3f}{duration}",
         flush=True,
     )
+    if progress_callback is not None:
+        try:
+            progress_callback.onStage(stage, status, duration_ms)
+        except Exception:
+            # Diagnostics must never interrupt PTOS startup.
+            pass
 
 
 def _validate_live_workspace(data_dir):
@@ -117,7 +122,7 @@ def configure_existing_workspace_auth(data_dir, username, password):
     return {"ok": True, "auth": "enabled"}
 
 
-def _load_ptos(data_dir):
+def _load_ptos(data_dir, progress_callback=None):
     global _ptos, _workspace
     workspace = _validate_live_workspace(data_dir)
     if _ptos is not None:
@@ -141,15 +146,15 @@ def _load_ptos(data_dir):
         sys.path.insert(0, runtime_dir)
 
     started_at = time.monotonic()
-    _startup_log("ptos_import")
+    _startup_log("ptos_import", progress_callback=progress_callback)
     import ptos
-    _startup_log("ptos_import", "finished", started_at)
+    _startup_log("ptos_import", "finished", started_at, progress_callback)
     ptos.init_version = lambda: None
     # Do not initialise or seed a live workspace until it has passed validation.
     started_at = time.monotonic()
-    _startup_log("ptos_init")
+    _startup_log("ptos_init", progress_callback=progress_callback)
     ptos.init_ptos(demo=False)
-    _startup_log("ptos_init", "finished", started_at)
+    _startup_log("ptos_init", "finished", started_at, progress_callback)
 
     _ptos = ptos
     _workspace = workspace
@@ -246,7 +251,7 @@ def backup_workspace(data_dir, force=True):
         return {"ok": True, "created": False, "path": None, "backup_dir": ptos.BACKUP_DIR}
 
 
-def start_server(data_dir):
+def start_server(data_dir, progress_callback=None):
     global _server, _server_thread, _ptos_web_app
     if _server is not None and _server_thread is not None and _server_thread.is_alive():
         return _server.server_port
@@ -270,20 +275,20 @@ def start_server(data_dir):
         )
 
     started_at = time.monotonic()
-    _startup_log("ptos_load")
-    ptos = _load_ptos(data_dir)
-    _startup_log("ptos_load", "finished", started_at)
+    _startup_log("ptos_load", progress_callback=progress_callback)
+    ptos = _load_ptos(data_dir, progress_callback)
+    _startup_log("ptos_load", "finished", started_at, progress_callback)
 
     # Fail closed: do not open the live workspace if a required startup backup fails.
     started_at = time.monotonic()
-    _startup_log("startup_backup")
+    _startup_log("startup_backup", progress_callback=progress_callback)
     backup_workspace(data_dir, force=False)
-    _startup_log("startup_backup", "finished", started_at)
+    _startup_log("startup_backup", "finished", started_at, progress_callback)
 
     started_at = time.monotonic()
-    _startup_log("ptos_web_import")
+    _startup_log("ptos_web_import", progress_callback=progress_callback)
     import ptos_web
-    _startup_log("ptos_web_import", "finished", started_at)
+    _startup_log("ptos_web_import", "finished", started_at, progress_callback)
     app = ptos_web.app
     _ptos_web_app = app
 
@@ -309,7 +314,7 @@ def start_server(data_dir):
         )
 
     started_at = time.monotonic()
-    _startup_log("flask_bind")
+    _startup_log("flask_bind", progress_callback=progress_callback)
     _server = make_server("127.0.0.1", 0, app, threaded=True)
     _server_thread = threading.Thread(
         target=_server.serve_forever,
@@ -317,7 +322,7 @@ def start_server(data_dir):
         daemon=True,
     )
     _server_thread.start()
-    _startup_log("flask_bind", "finished", started_at)
+    _startup_log("flask_bind", "finished", started_at, progress_callback)
     return _server.server_port
 
 
