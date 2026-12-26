@@ -304,3 +304,63 @@ def test_android_startup_error_screen_offers_retry():
 
     assert 'text = "Retry PTOS"' in main_activity
     assert "showErrorScreen(details) { startPythonServer(workspacePath) }" in main_activity
+
+
+
+def test_android_shows_loading_screen_before_workspace_startup():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    on_create = main_activity.split("override fun onCreate", 1)[1].split(
+        "private fun requestTodoNotificationPermission", 1
+    )[0]
+    assert 'showLoadingScreen("Checking PTOS workspace…")' in on_create
+    assert "showLoadingScreen(message: String)" in main_activity
+    assert "ProgressBar(this)" in main_activity
+    assert 'showLoadingScreen("Starting PTOS services…")' in main_activity
+
+
+def test_android_startup_diagnostics_cover_native_and_python_stages():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+    adapter = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "python"
+        / "ptos_android_server.py"
+    ).read_text(encoding="utf-8")
+
+    for stage in (
+        "workspace_validation",
+        "chaquopy_start",
+        "workspace_auth_status",
+        "flask_start_and_health_check",
+        "reminder_sync",
+        "webview_creation",
+        "webview_page_finished",
+    ):
+        assert stage in main_activity
+    for stage in ("ptos_import", "ptos_init", "startup_backup", "ptos_web_import", "flask_bind"):
+        assert f'"{stage}"' in adapter
+    assert "duration_ms=" in main_activity
+    assert "duration_ms=" in adapter

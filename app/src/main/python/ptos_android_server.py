@@ -6,6 +6,7 @@ Backups are stored beside it in /storage/emulated/0/ptos-backups.
 import os
 import sys
 import threading
+import time
 import tomllib
 import tomli_w
 from werkzeug.serving import make_server
@@ -17,6 +18,18 @@ _ptos = None
 _ptos_web_app = None
 _workspace = None
 _backup_lock = threading.Lock()
+
+
+def _startup_log(stage, status="started", started_at=None):
+    """Emit a timestamped startup marker visible in Android's Python log."""
+    duration = ""
+    if started_at is not None:
+        duration = f" duration_ms={int((time.monotonic() - started_at) * 1000)}"
+    print(
+        f"PTOS_ANDROID_STARTUP stage={stage} status={status} "
+        f"monotonic={time.monotonic():.3f}{duration}",
+        flush=True,
+    )
 
 
 def _validate_live_workspace(data_dir):
@@ -127,10 +140,16 @@ def _load_ptos(data_dir):
     if runtime_dir not in sys.path:
         sys.path.insert(0, runtime_dir)
 
+    started_at = time.monotonic()
+    _startup_log("ptos_import")
     import ptos
+    _startup_log("ptos_import", "finished", started_at)
     ptos.init_version = lambda: None
     # Do not initialise or seed a live workspace until it has passed validation.
+    started_at = time.monotonic()
+    _startup_log("ptos_init")
     ptos.init_ptos(demo=False)
+    _startup_log("ptos_init", "finished", started_at)
 
     _ptos = ptos
     _workspace = workspace
@@ -250,12 +269,21 @@ def start_server(data_dir):
             "Set up a username and password before opening it in PTOS Android."
         )
 
+    started_at = time.monotonic()
+    _startup_log("ptos_load")
     ptos = _load_ptos(data_dir)
+    _startup_log("ptos_load", "finished", started_at)
 
     # Fail closed: do not open the live workspace if a required startup backup fails.
+    started_at = time.monotonic()
+    _startup_log("startup_backup")
     backup_workspace(data_dir, force=False)
+    _startup_log("startup_backup", "finished", started_at)
 
+    started_at = time.monotonic()
+    _startup_log("ptos_web_import")
     import ptos_web
+    _startup_log("ptos_web_import", "finished", started_at)
     app = ptos_web.app
     _ptos_web_app = app
 
@@ -280,6 +308,8 @@ def start_server(data_dir):
             methods=["GET"],
         )
 
+    started_at = time.monotonic()
+    _startup_log("flask_bind")
     _server = make_server("127.0.0.1", 0, app, threaded=True)
     _server_thread = threading.Thread(
         target=_server.serve_forever,
@@ -287,6 +317,7 @@ def start_server(data_dir):
         daemon=True,
     )
     _server_thread.start()
+    _startup_log("flask_bind", "finished", started_at)
     return _server.server_port
 
 

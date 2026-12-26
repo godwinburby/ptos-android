@@ -41,6 +41,8 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
+import android.util.Log
+import android.os.SystemClock
 import com.chaquo.python.Python
 import com.chaquo.python.PyObject
 import com.chaquo.python.android.AndroidPlatform
@@ -304,7 +306,11 @@ class MainActivity : android.app.Activity() {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         applySystemBarTheme()
-        openSavedWorkspaceOrShowSetup()
+        logStartupStage("activity_created")
+        showLoadingScreen("Checking PTOS workspace…")
+        measureStartupStage("workspace_validation") {
+            openSavedWorkspaceOrShowSetup()
+        }
         ReminderWork.ensurePeriodic(this)
         requestTodoNotificationPermission()
         if (Build.VERSION.SDK_INT < 33 ||
@@ -687,10 +693,18 @@ class MainActivity : android.app.Activity() {
     private fun ensureWorkspaceAuthentication(workspacePath: String) {
         if (serverStarted || authCheckInProgress || authSetupDialogShowing || isFinishing || isDestroyed) return
         authCheckInProgress = true
+        showLoadingScreen("Checking PTOS sign-in…")
         executor.execute {
-            try {                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
-                val module = Python.getInstance().getModule("ptos_android_server")
-                val status = module.callAttr("get_auth_status", workspacePath).toString()
+            try {
+                if (!Python.isStarted()) {
+                    measureStartupStage("chaquopy_start") { Python.start(AndroidPlatform(this)) }
+                }
+                val module = measureStartupStage("android_adapter_import") {
+                    Python.getInstance().getModule("ptos_android_server")
+                }
+                val status = measureStartupStage("workspace_auth_status") {
+                    module.callAttr("get_auth_status", workspacePath).toString()
+                }
                 runOnUiThread {
                     authCheckInProgress = false
                     if (status == "enabled") {
@@ -946,6 +960,40 @@ class MainActivity : android.app.Activity() {
         }
     }
 
+    private fun showLoadingScreen(message: String) {
+        if (isFinishing || isDestroyed) return
+        val darkMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val background = if (darkMode) Color.rgb(16, 18, 24) else Color.WHITE
+        val foreground = if (darkMode) Color.WHITE else Color.rgb(25, 25, 25)
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(40, 48, 40, 48)
+            setBackgroundColor(background)
+        }
+        layout.addView(TextView(this).apply {
+            text = "PTOS"
+            textSize = 28f
+            setTextColor(foreground)
+            gravity = Gravity.CENTER
+        })
+        layout.addView(android.widget.ProgressBar(this).apply {
+            isIndeterminate = true
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = 28 })
+        layout.addView(TextView(this).apply {
+            text = message
+            textSize = 16f
+            setTextColor(foreground)
+            gravity = Gravity.CENTER
+            setPadding(0, 20, 0, 0)
+        })
+        setContentView(layout)
+    }
+
     private fun showErrorScreen(details: String, retryAction: (() -> Unit)? = null) {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1015,20 +1063,31 @@ class MainActivity : android.app.Activity() {
     private fun startPythonServer(workspacePath: String) {
         if (serverStarted) return
         serverStarted = true
+        showLoadingScreen("Starting PTOS services…")
+        logStartupStage("android_server_start_requested")
         executor.execute {
             try {
-                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
-                val module = Python.getInstance().getModule("ptos_android_server")
+                if (!Python.isStarted()) {
+                    measureStartupStage("chaquopy_start") { Python.start(AndroidPlatform(this)) }
+                }
+                val module = measureStartupStage("android_adapter_import") {
+                    Python.getInstance().getModule("ptos_android_server")
+                }
                 pythonModule = module
-                val port = startAndVerifyFlaskServer(module, workspacePath)
+                val port = measureStartupStage("flask_start_and_health_check") {
+                    startAndVerifyFlaskServer(module, workspacePath)
+                }
                 // Schedule reminders using PTOS's own parser/config. Android owns delivery
                 // after this point, even when the Activity and Flask server are stopped.
-                ReminderSyncCoordinator.sync(this@MainActivity, workspacePath)
-                ReminderWork.ensurePeriodic(this@MainActivity)
+                measureStartupStage("reminder_sync") {
+                    ReminderSyncCoordinator.sync(this@MainActivity, workspacePath)
+                    ReminderWork.ensurePeriodic(this@MainActivity)
+                }
                 activePort = port
                 activeWorkspacePath = workspacePath
                 consecutiveHealthFailures = 0
                 runOnUiThread {
+                    logStartupStage("webview_creation")
                     val view = WebView(this).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
@@ -1122,6 +1181,7 @@ class MainActivity : android.app.Activity() {
 
                             override fun onPageFinished(view: WebView, url: String) {
                                 super.onPageFinished(view, url)
+                                logStartupStage("webview_page_finished")
                                 val token = uiBridgeToken ?: return
                                 if (!url.startsWith("http://127.0.0.1:$port/")) return
                                 // The WebView is already inset below Android's status bar.
@@ -1506,6 +1566,21 @@ class MainActivity : android.app.Activity() {
             "PTOS Flask server did not become healthy after three attempts.",
             lastFailure
         )
+    }
+
+    private fun logStartupStage(stage: String) {
+        Log.i("PTOSStartup", "stage=" + stage + " elapsed_ms=" + SystemClock.elapsedRealtime())
+    }
+
+    private inline fun <T> measureStartupStage(stage: String, block: () -> T): T {
+        val startedAt = SystemClock.elapsedRealtime()
+        Log.i("PTOSStartup", "stage=" + stage + " status=started elapsed_ms=" + startedAt)
+        try {
+            return block()
+        } finally {
+            val duration = SystemClock.elapsedRealtime() - startedAt
+            Log.i("PTOSStartup", "stage=" + stage + " status=finished duration_ms=" + duration)
+        }
     }
 
     // Runs on the background executor. Android process death is handled by a fresh
