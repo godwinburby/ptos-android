@@ -284,7 +284,8 @@ def test_main_activity_handles_webview_navigation_failures():
     assert "override fun onReceivedError(" in main_activity
     assert "request.isForMainFrame" in main_activity
     assert "override fun onReceivedHttpError(" in main_activity
-    assert "errorResponse.statusCode >= 400" in main_activity
+    assert "errorResponse.statusCode < 400" in main_activity
+    assert "errorResponse.statusCode == 401" in main_activity
     assert "showWebViewLoadError(" in main_activity
 
 
