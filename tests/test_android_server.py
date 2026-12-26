@@ -304,3 +304,102 @@ def test_android_startup_error_screen_offers_retry():
 
     assert 'text = "Retry PTOS"' in main_activity
     assert "showErrorScreen(details) { startPythonServer(workspacePath) }" in main_activity
+
+
+
+def test_android_shows_loading_screen_before_workspace_startup():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    on_create = main_activity.split("override fun onCreate", 1)[1].split(
+        "private fun requestTodoNotificationPermission", 1
+    )[0]
+    assert 'showLoadingScreen("Checking PTOS workspace…")' in on_create
+    assert "showLoadingScreen(message: String)" in main_activity
+    assert "ProgressBar(this)" in main_activity
+    assert "R.mipmap.ic_launcher" in main_activity
+    assert "val iconSize = dp(144)" in main_activity
+    assert 'text = "Your personal workspace"' in main_activity
+    assert 'text = "View startup diagnostics"' in main_activity
+    assert "visibility = android.view.View.GONE" in main_activity
+    assert "Hide startup diagnostics" in main_activity
+    assert 'text = "Copy diagnostics"' in main_activity
+    assert 'showLoadingScreen("Starting PTOS services…")' in main_activity
+
+
+def test_android_startup_diagnostics_cover_native_and_python_stages():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+    adapter = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "python"
+        / "ptos_android_server.py"
+    ).read_text(encoding="utf-8")
+
+    for stage in (
+        "workspace_validation",
+        "chaquopy_start",
+        "workspace_auth_status",
+        "flask_start_and_health_check",
+        "reminder_sync",
+        "webview_creation",
+        "webview_page_finished",
+    ):
+        assert stage in main_activity
+    for stage in ("ptos_import", "ptos_init", "startup_backup", "ptos_web_import", "flask_bind"):
+        assert f'"{stage}"' in adapter
+    assert "duration_ms=" in main_activity
+    assert "duration_ms=" in adapter
+    assert "StartupProgressBridge" in main_activity
+    assert 'text = "Copy diagnostics"' in main_activity
+    assert "startupDiagnosticsText()" in main_activity
+    assert "progress_callback.onStage(stage, status, duration_ms)" in adapter
+    assert "def start_server(data_dir, progress_callback=None):" in adapter
+
+
+
+def test_startup_log_reports_progress_without_breaking_when_callback_fails(adapter, capsys):
+    class Callback:
+        def __init__(self):
+            self.events = []
+
+        def onStage(self, stage, status, duration_ms):
+            self.events.append((stage, status, duration_ms))
+
+    callback = Callback()
+    adapter._startup_log("startup_backup", progress_callback=callback)
+    adapter._startup_log("startup_backup", "finished", 0.0, callback)
+
+    assert [event[:2] for event in callback.events] == [
+        ("startup_backup", "started"),
+        ("startup_backup", "finished"),
+    ]
+    assert all(event[2] >= 0 for event in callback.events)
+    assert "PTOS_ANDROID_STARTUP stage=startup_backup" in capsys.readouterr().out
+
+    class BrokenCallback:
+        def onStage(self, stage, status, duration_ms):
+            raise RuntimeError("UI was already closed")
+
+    adapter._startup_log("still_safe", progress_callback=BrokenCallback())

@@ -41,6 +41,8 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
+import android.util.Log
+import android.os.SystemClock
 import com.chaquo.python.Python
 import com.chaquo.python.PyObject
 import com.chaquo.python.android.AndroidPlatform
@@ -71,6 +73,18 @@ class MainActivity : android.app.Activity() {
     private var pythonModule: PyObject? = null
     @Volatile private var authCheckInProgress = false
     @Volatile private var authSetupDialogShowing = false
+    private val startupDiagnosticLines = mutableListOf<String>()
+    @Volatile private var startupStatusView: TextView? = null
+    @Volatile private var startupDetailsView: TextView? = null
+    @Volatile private var startupDiagnosticsContainer: ScrollView? = null
+    @Volatile private var startupStartedAt = 0L
+
+    private inner class StartupProgressBridge {
+        fun onStage(stage: String, status: String, durationMs: Int) {
+            val detail = if (status == "finished") "$stage — ${durationMs} ms" else "$stage — running"
+            appendStartupDiagnostic(detail, stage.replace('_', ' ') + if (status == "finished") " completed" else "…")
+        }
+    }
 
     private val healthMonitor = object : Runnable {
         override fun run() {
@@ -304,7 +318,12 @@ class MainActivity : android.app.Activity() {
         super.onCreate(savedInstanceState)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         applySystemBarTheme()
-        openSavedWorkspaceOrShowSetup()
+        startupStartedAt = SystemClock.elapsedRealtime()
+        logStartupStage("activity_created")
+        showLoadingScreen("Checking PTOS workspace…")
+        measureStartupStage("workspace_validation") {
+            openSavedWorkspaceOrShowSetup()
+        }
         ReminderWork.ensurePeriodic(this)
         requestTodoNotificationPermission()
         if (Build.VERSION.SDK_INT < 33 ||
@@ -687,10 +706,18 @@ class MainActivity : android.app.Activity() {
     private fun ensureWorkspaceAuthentication(workspacePath: String) {
         if (serverStarted || authCheckInProgress || authSetupDialogShowing || isFinishing || isDestroyed) return
         authCheckInProgress = true
+        showLoadingScreen("Checking PTOS sign-in…")
         executor.execute {
-            try {                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
-                val module = Python.getInstance().getModule("ptos_android_server")
-                val status = module.callAttr("get_auth_status", workspacePath).toString()
+            try {
+                if (!Python.isStarted()) {
+                    measureStartupStage("chaquopy_start") { Python.start(AndroidPlatform(this)) }
+                }
+                val module = measureStartupStage("android_adapter_import") {
+                    Python.getInstance().getModule("ptos_android_server")
+                }
+                val status = measureStartupStage("workspace_auth_status") {
+                    module.callAttr("get_auth_status", workspacePath).toString()
+                }
                 runOnUiThread {
                     authCheckInProgress = false
                     if (status == "enabled") {
@@ -946,6 +973,150 @@ class MainActivity : android.app.Activity() {
         }
     }
 
+    private fun appendStartupDiagnostic(detail: String, status: String? = null) {
+        synchronized(startupDiagnosticLines) { startupDiagnosticLines.add(detail) }
+        runOnUiThread {
+            status?.let { startupStatusView?.text = it }
+            startupDetailsView?.text = synchronized(startupDiagnosticLines) {
+                startupDiagnosticLines.joinToString("\n")
+            }
+        }
+    }
+
+    private fun startupDiagnosticsText(): String {
+        val elapsed = if (startupStartedAt > 0L) SystemClock.elapsedRealtime() - startupStartedAt else 0L
+        val lines = synchronized(startupDiagnosticLines) { startupDiagnosticLines.toList() }
+        return buildString {
+            appendLine("PTOS Android startup diagnostics")
+            appendLine("Total elapsed: ${elapsed} ms")
+            appendLine()
+            lines.forEach { appendLine(it) }
+        }
+    }
+
+    private fun copyStartupDiagnostics() {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("PTOS startup diagnostics", startupDiagnosticsText()))
+        Toast.makeText(this, "Startup diagnostics copied. Paste them into ChatGPT.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun showLoadingScreen(message: String) {
+        if (isFinishing || isDestroyed) return
+        val darkMode = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val background = if (darkMode) Color.rgb(16, 18, 24) else Color.WHITE
+        val foreground = if (darkMode) Color.WHITE else Color.rgb(25, 25, 25)
+        val secondary = if (darkMode) Color.rgb(175, 184, 198) else Color.rgb(90, 98, 110)
+        fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(28), dp(40), dp(28), dp(28))
+            setBackgroundColor(background)
+        }
+        val iconSize = dp(144)
+        content.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "PTOS"
+        }, LinearLayout.LayoutParams(iconSize, iconSize).apply {
+            bottomMargin = dp(18)
+        })
+        content.addView(TextView(this).apply {
+            text = "PTOS"
+            textSize = 28f
+            setTextColor(foreground)
+            gravity = Gravity.CENTER
+        })
+        content.addView(TextView(this).apply {
+            text = "Your personal workspace"
+            textSize = 13f
+            setTextColor(secondary)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(5), 0, dp(18))
+        })
+        content.addView(android.widget.ProgressBar(this).apply {
+            isIndeterminate = true
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        val statusView = TextView(this).apply {
+            text = message
+            textSize = 16f
+            setTextColor(foreground)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, dp(20))
+        }
+        startupStatusView = statusView
+        content.addView(statusView)
+
+        val diagnosticsContainer = ScrollView(this).apply {
+            visibility = android.view.View.GONE
+            isFillViewport = true
+            setBackgroundColor(if (darkMode) Color.rgb(27, 32, 42) else Color.rgb(245, 247, 250))
+        }
+        startupDiagnosticsContainer = diagnosticsContainer
+        val diagnosticsContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        diagnosticsContent.addView(TextView(this).apply {
+            text = "Startup details"
+            textSize = 14f
+            setTextColor(foreground)
+            setPadding(0, 0, 0, dp(8))
+        })
+        val detailsView = TextView(this).apply {
+            text = synchronized(startupDiagnosticLines) { startupDiagnosticLines.joinToString("\n") }
+            textSize = 12f
+            setTextColor(secondary)
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextIsSelectable(true)
+        }
+        startupDetailsView = detailsView
+        diagnosticsContent.addView(detailsView)
+        diagnosticsContent.addView(Button(this).apply {
+            text = "Copy diagnostics"
+            setOnClickListener { copyStartupDiagnostics() }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+        diagnosticsContainer.addView(diagnosticsContent)
+        content.addView(diagnosticsContainer, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(220)
+        ).apply { bottomMargin = dp(12) })
+
+        content.addView(Button(this).apply {
+            text = "View startup diagnostics"
+            setOnClickListener {
+                val expanded = diagnosticsContainer.visibility != android.view.View.VISIBLE
+                diagnosticsContainer.visibility = if (expanded) {
+                    android.view.View.VISIBLE
+                } else {
+                    android.view.View.GONE
+                }
+                text = if (expanded) "Hide startup diagnostics" else "View startup diagnostics"
+            }
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        val root = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(background)
+            addView(content, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        }
+        setContentView(root)
+    }
+
+
     private fun showErrorScreen(details: String, retryAction: (() -> Unit)? = null) {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1015,20 +1186,31 @@ class MainActivity : android.app.Activity() {
     private fun startPythonServer(workspacePath: String) {
         if (serverStarted) return
         serverStarted = true
+        showLoadingScreen("Starting PTOS services…")
+        logStartupStage("android_server_start_requested")
         executor.execute {
             try {
-                if (!Python.isStarted()) Python.start(AndroidPlatform(this))
-                val module = Python.getInstance().getModule("ptos_android_server")
+                if (!Python.isStarted()) {
+                    measureStartupStage("chaquopy_start") { Python.start(AndroidPlatform(this)) }
+                }
+                val module = measureStartupStage("android_adapter_import") {
+                    Python.getInstance().getModule("ptos_android_server")
+                }
                 pythonModule = module
-                val port = startAndVerifyFlaskServer(module, workspacePath)
+                val port = measureStartupStage("flask_start_and_health_check") {
+                    startAndVerifyFlaskServer(module, workspacePath, StartupProgressBridge())
+                }
                 // Schedule reminders using PTOS's own parser/config. Android owns delivery
                 // after this point, even when the Activity and Flask server are stopped.
-                ReminderSyncCoordinator.sync(this@MainActivity, workspacePath)
-                ReminderWork.ensurePeriodic(this@MainActivity)
+                measureStartupStage("reminder_sync") {
+                    ReminderSyncCoordinator.sync(this@MainActivity, workspacePath)
+                    ReminderWork.ensurePeriodic(this@MainActivity)
+                }
                 activePort = port
                 activeWorkspacePath = workspacePath
                 consecutiveHealthFailures = 0
                 runOnUiThread {
+                    logStartupStage("webview_creation")
                     val view = WebView(this).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
@@ -1122,6 +1304,7 @@ class MainActivity : android.app.Activity() {
 
                             override fun onPageFinished(view: WebView, url: String) {
                                 super.onPageFinished(view, url)
+                                logStartupStage("webview_page_finished")
                                 val token = uiBridgeToken ?: return
                                 if (!url.startsWith("http://127.0.0.1:$port/")) return
                                 // The WebView is already inset below Android's status bar.
@@ -1483,11 +1666,19 @@ class MainActivity : android.app.Activity() {
 
     // Startup and recovery share the same bounded retry path. Every failed attempt
     // is stopped before retrying; no workspace files are reset, migrated or recreated.
-    private fun startAndVerifyFlaskServer(module: PyObject, workspacePath: String): Int {
+    private fun startAndVerifyFlaskServer(
+        module: PyObject,
+        workspacePath: String,
+        progressCallback: StartupProgressBridge? = null
+    ): Int {
         var lastFailure: Throwable? = null
         for (attempt in 1..3) {
             try {
-                val port = module.callAttr("start_server", workspacePath).toInt()
+                val port = if (progressCallback != null) {
+                    module.callAttr("start_server", workspacePath, progressCallback).toInt()
+                } else {
+                    module.callAttr("start_server", workspacePath).toInt()
+                }
                 if (waitForServerHealthy(port)) return port
                 throw IllegalStateException(
                     "Flask did not answer its health endpoint on loopback port $port."
@@ -1506,6 +1697,25 @@ class MainActivity : android.app.Activity() {
             "PTOS Flask server did not become healthy after three attempts.",
             lastFailure
         )
+    }
+
+    private fun logStartupStage(stage: String) {
+        val elapsed = SystemClock.elapsedRealtime()
+        Log.i("PTOSStartup", "stage=" + stage + " elapsed_ms=" + elapsed)
+        appendStartupDiagnostic("$stage — ${elapsed} ms elapsed")
+    }
+
+    private inline fun <T> measureStartupStage(stage: String, block: () -> T): T {
+        val startedAt = SystemClock.elapsedRealtime()
+        Log.i("PTOSStartup", "stage=" + stage + " status=started elapsed_ms=" + startedAt)
+        appendStartupDiagnostic("$stage — running", stage.replace('_', ' ') + "…")
+        try {
+            return block()
+        } finally {
+            val duration = SystemClock.elapsedRealtime() - startedAt
+            Log.i("PTOSStartup", "stage=" + stage + " status=finished duration_ms=" + duration)
+            appendStartupDiagnostic("$stage — ${duration} ms")
+        }
     }
 
     // Runs on the background executor. Android process death is handled by a fresh
