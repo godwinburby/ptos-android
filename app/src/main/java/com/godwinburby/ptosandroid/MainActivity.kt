@@ -1527,7 +1527,9 @@ class MainActivity : android.app.Activity() {
                 error.toString() + "\n\n" + error.stackTraceToString() +
                 "\n\nYour shared PTOS workspace was not recreated or migrated. " +
                 "Return to the workspace screen and try opening it again."
-            runOnUiThread { showErrorScreen(details) }
+            runOnUiThread {
+                showErrorScreen(details) { startPythonServer(activeWorkspacePath) }
+            }
         }
     }
 
