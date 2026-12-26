@@ -1108,9 +1108,9 @@ class MainActivity : android.app.Activity() {
         val root = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(background)
-            addView(content, ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT,
-                ScrollView.LayoutParams.MATCH_PARENT
+            addView(content, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
             ))
         }
         setContentView(root)
