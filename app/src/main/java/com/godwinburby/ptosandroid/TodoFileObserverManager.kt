@@ -1,5 +1,6 @@
 package com.godwinburby.ptosandroid
 
+import android.content.Context
 import android.os.FileObserver
 import android.os.Handler
 import android.os.Looper
@@ -27,7 +28,7 @@ object TodoFileObserverManager {
     private var observedFilePath: String? = null
     private var pendingSync: Runnable? = null
 
-    fun start(context: android.content.Context, todoFilePath: String) {
+    fun start(context: Context, todoFilePath: String) {
         val target = try {
             File(todoFilePath).canonicalFile
         } catch (_: Exception) {
@@ -48,7 +49,7 @@ object TodoFileObserverManager {
             val appContext = context.applicationContext
             val nextObserver = object : FileObserver(parent.absolutePath, WATCH_MASK) {
                 override fun onEvent(event: Int, path: String?) {
-                    if (path != target.name || event and WATCH_MASK == 0) return
+                    if (path != target.name || (event and WATCH_MASK) == 0) return
                     scheduleSync(appContext)
                 }
             }
@@ -58,7 +59,7 @@ object TodoFileObserverManager {
         }
     }
 
-    private fun scheduleSync(context: android.content.Context) {
+    private fun scheduleSync(context: Context) {
         synchronized(lock) {
             pendingSync?.let(handler::removeCallbacks)
             val task = Runnable {
