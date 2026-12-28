@@ -65,7 +65,7 @@ jobs:
         run: python -m pytest tests/test_css_tokens.py -q --junitxml=../../test-results/ptos-css-ratchet.xml
 
       - name: Run Android adapter safety tests
-        run: python -m pytest tests/test_android_server.py -q --junitxml=test-results/android-adapter.xml
+        run: python -m pytest tests/test_android_server.py tests/test_android_reminders.py tests/test_android_todo_watch.py -q --junitxml=test-results/android-adapter.xml
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
