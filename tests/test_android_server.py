@@ -456,4 +456,9 @@ def test_android_auth_rejection_and_cancel_keep_a_retry_path():
     )[1].split("private fun showWebViewLoadError", 1)[0]
     assert 'text = "Sign-in cancelled"' in cancelled_screen
     assert 'text = "Retry authentication"' in cancelled_screen
+    assert "setTextColor(Color.WHITE)" in cancelled_screen
+    assert "setBackgroundColor(Color.rgb(16, 18, 24))" in cancelled_screen
+    assert "setContentView(root)" in cancelled_screen
+    assert "val root = systemBarsRoot" in cancelled_screen
+    assert "setContentView(view)" not in cancelled_screen
     assert "view.loadUrl(retryUrl)" in cancelled_screen

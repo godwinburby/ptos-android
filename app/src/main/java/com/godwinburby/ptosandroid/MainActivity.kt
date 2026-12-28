@@ -1192,22 +1192,33 @@ class MainActivity : android.app.Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(32, 32, 32, 32)
+            setBackgroundColor(Color.rgb(16, 18, 24))
             addView(TextView(this@MainActivity).apply {
                 text = "Sign-in cancelled"
                 textSize = 22f
+                setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
             })
             addView(TextView(this@MainActivity).apply {
                 text = "PTOS is still running. Sign in whenever you are ready."
                 textSize = 15f
+                setTextColor(Color.WHITE)
                 gravity = Gravity.CENTER
                 setPadding(0, 16, 0, 24)
             })
             addView(Button(this@MainActivity).apply {
                 text = "Retry authentication"
                 setOnClickListener {
-                    setContentView(view)
-                    view.loadUrl(retryUrl)
+                    // Restore the original root, which still owns the WebView.
+                    // Reattaching the WebView directly would crash because it
+                    // already has the original FrameLayout as its parent.
+                    val root = systemBarsRoot
+                    if (root != null) {
+                        setContentView(root)
+                        view.loadUrl(retryUrl)
+                    } else {
+                        showWebViewLoadError("The PTOS view is no longer available. Please restart PTOS.")
+                    }
                 }
             })
         }
