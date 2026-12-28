@@ -69,6 +69,7 @@ class MainActivity : android.app.Activity() {
     @Volatile private var serverStarted = false
     @Volatile private var activePort = 0
     private var activeWorkspacePath = ""
+    @Volatile private var pendingTodoId: String? = null
     private var consecutiveHealthFailures = 0
     private var pythonModule: PyObject? = null
     @Volatile private var authCheckInProgress = false
@@ -217,7 +218,12 @@ class MainActivity : android.app.Activity() {
         uiBridgeToken = token
         val themeJson = theme?.let { JSONObject.quote(it) } ?: "null"
         val scaleJson = scale?.let { JSONObject.quote(it) } ?: "null"
-        val targetUrl = "http://127.0.0.1:$port/"
+        val todoId = pendingTodoId
+        val targetUrl = if (todoId != null) {
+            "http://127.0.0.1:$port/todo?open_todo_id=${Uri.encode(todoId)}"
+        } else {
+            "http://127.0.0.1:$port/"
+        }
 
         view.addJavascriptInterface(UiPreferenceBridge(token), "PTOSNativePrefsBridge")
         view.addJavascriptInterface(DownloadBridge(token), "PTOSNativeDownloads")
@@ -316,6 +322,8 @@ class MainActivity : android.app.Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingTodoId = intent?.getStringExtra(TodoReminderReceiver.EXTRA_TODO_ID)
+            ?.trim()?.takeIf { it.isNotEmpty() }
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         applySystemBarTheme()
         startupStartedAt = SystemClock.elapsedRealtime()
@@ -329,6 +337,18 @@ class MainActivity : android.app.Activity() {
         if (Build.VERSION.SDK_INT < 33 ||
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
             requestExactAlarmAccessIfNeeded()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val todoId = intent.getStringExtra(TodoReminderReceiver.EXTRA_TODO_ID)
+            ?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        pendingTodoId = todoId
+        val port = activePort
+        if (serverStarted && port > 0) {
+            webView?.loadUrl("http://127.0.0.1:$port/todo?open_todo_id=${Uri.encode(todoId)}")
         }
     }
 
@@ -1307,6 +1327,42 @@ class MainActivity : android.app.Activity() {
                                 logStartupStage("webview_page_finished")
                                 val token = uiBridgeToken ?: return
                                 if (!url.startsWith("http://127.0.0.1:$port/")) return
+                                val requestedTodoId = pendingTodoId
+                                if (requestedTodoId != null && Uri.parse(url).path == "/todo") {
+                                    pendingTodoId = null
+                                    val navigationScript = """
+                                        (function () {
+                                            var id = ${JSONObject.quote(requestedTodoId)};
+                                            var attempts = 0;
+                                            var timer = window.setInterval(function () {
+                                                var rows = document.querySelectorAll(".todo-row[data-id]");
+                                                for (var i = 0; i < rows.length; i++) {
+                                                    var row = rows[i];
+                                                    if (row.getAttribute("data-id") !== id) continue;
+                                                    window.clearInterval(timer);
+                                                    var group = row.closest("details.todo-group");
+                                                    if (group) group.open = true;
+                                                    row.scrollIntoView({behavior: "smooth", block: "center"});
+                                                    var edit = row.querySelector("[data-todo-act=edit]");
+                                                    if (edit) edit.click();
+                                                    else window.alert("PTOS found the task, but could not open its editor.");
+                                                    try {
+                                                        var cleanUrl = new URL(window.location.href);
+                                                        cleanUrl.searchParams.delete("open_todo_id");
+                                                        window.history.replaceState({}, "", cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+                                                    } catch (e) {}
+                                                    return;
+                                                }
+                                                attempts += 1;
+                                                if (attempts >= 40) {
+                                                    window.clearInterval(timer);
+                                                    window.alert("PTOS could not find this task. It may have been completed, deleted, or changed.");
+                                                }
+                                            }, 250);
+                                        })();
+                                    """.trimIndent()
+                                    view.evaluateJavascript(navigationScript, null)
+                                }
                                 // The WebView is already inset below Android's status bar.
                                 // Avoid applying the browser safe-area inset a second time to the drawer.
                                 view.evaluateJavascript("""
