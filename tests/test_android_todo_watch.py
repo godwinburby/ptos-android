@@ -134,3 +134,34 @@ def test_external_todo_reminder_pipeline_has_diagnostic_markers():
     assert "Alarm reconciliation finished:" in scheduler
     assert "PTOS_ANDROID_REMINDER_CALC" in server
     assert "remind_before_minutes=" in server
+
+
+def test_foreground_resume_refreshes_only_todo_widgets_without_reloading_page():
+    source = (
+        ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    refresh = source[
+        source.index("private fun refreshTodoWidgetsAfterResume()"):
+        source.index("override fun onResume()")
+    ]
+    on_resume = source[
+        source.index("override fun onResume()"):
+        source.index("private fun openSavedWorkspaceOrShowSetup()")
+    ]
+
+    assert "if (!serverStarted || activePort <= 0) return" in refresh
+    assert "view.url?.startsWith(localOrigin) != true" in refresh
+    assert 'new CustomEvent("ptos:data-changed"' in refresh
+    assert 'detail: { scope: "todo" }' in refresh
+    assert "window.location" not in refresh
+    assert "loadUrl(" not in refresh
+    assert "refreshTodoWidgetsAfterResume()" in on_resume
