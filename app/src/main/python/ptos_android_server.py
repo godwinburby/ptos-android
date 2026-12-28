@@ -451,12 +451,25 @@ def get_native_reminders_json(data_dir):
     notify_routines = todo_config.get("notify_routines", False)
     notify_due = bool(todo_config.get("notify_interval", 5) > 0 or todo_config.get("notify_once_on_startup"))
     todos, _ = ptos_todo.load_todos(ptos.TODO_PATH)
-    return _build_native_todo_reminders(
+    reminders_json = _build_native_todo_reminders(
         todos,
         reminders_before,
         notify_routines=notify_routines,
         notify_due=notify_due,
     )
+    # Keep diagnostics aggregate-only: never print task descriptions or file contents.
+    try:
+        reminder_count = len(json.loads(reminders_json))
+    except (TypeError, ValueError):
+        reminder_count = -1
+    print(
+        "PTOS_ANDROID_REMINDER_CALC "
+        f"todo_count={len(todos)} reminder_count={reminder_count} "
+        f"remind_before_minutes={reminders_before} notify_due={notify_due} "
+        f"notify_routines={notify_routines}",
+        flush=True,
+    )
+    return reminders_json
 
 def stop_server():
     global _server, _server_thread
