@@ -31,7 +31,6 @@ object ReminderWork {
         WorkManager.getInstance(context).enqueueUniqueWork(
             BOOT_NAME, ExistingWorkPolicy.REPLACE, request
         )
-        ReminderDiagnostics.record(context, "One-time reminder sync enqueued: workId=${request.id}")
         Log.i(TAG, "One-time reminder sync enqueued: workId=${request.id}")
     }
 }
