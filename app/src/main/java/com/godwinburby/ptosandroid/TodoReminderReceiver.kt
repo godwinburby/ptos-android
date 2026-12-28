@@ -15,8 +15,15 @@ class TodoReminderReceiver : BroadcastReceiver() {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "PTOS reminder"
         val body = intent.getStringExtra(EXTRA_BODY) ?: "A task is due soon."
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            intent.getStringExtra(EXTRA_TODO_ID)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { putExtra(EXTRA_TODO_ID, it) }
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        // Each reminder gets its own PendingIntent identity and destination.
         val openApp = PendingIntent.getActivity(
-            context, 0, Intent(context, MainActivity::class.java),
+            context, id.hashCode() and 0x7fffffff, openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -41,5 +48,6 @@ class TodoReminderReceiver : BroadcastReceiver() {
         const val EXTRA_ID = "reminder_id"
         const val EXTRA_TITLE = "reminder_title"
         const val EXTRA_BODY = "reminder_body"
+        const val EXTRA_TODO_ID = "todo_id"
     }
 }
