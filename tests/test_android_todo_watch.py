@@ -146,7 +146,7 @@ def test_debug_build_exposes_private_reminder_diagnostics_viewer():
 
     assert "MAX_EVENTS = 100" in diagnostics
     assert "setPrimaryClip" in diagnostics
-    assert "BuildConfig.DEBUG" in activity
+    assert "ApplicationInfo.FLAG_DEBUGGABLE" in activity
     assert "ReminderDiagnostics.show" in activity
     assert "ReminderDiagnostics.record" in observer
     assert "ReminderDiagnostics.record" in worker
