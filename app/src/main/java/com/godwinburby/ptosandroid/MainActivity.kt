@@ -395,6 +395,24 @@ class MainActivity : android.app.Activity() {
         }
     }
 
+    private fun refreshTodoWidgetsAfterResume() {
+        if (!serverStarted || activePort <= 0) return
+        val view = webView ?: return
+        val localOrigin = "http://127.0.0.1:$activePort/"
+        if (view.url?.startsWith(localOrigin) != true) return
+
+        // Reuse PTOS's scoped live-refresh path. This updates To-do widgets
+        // from the workspace without reloading the page or touching open editors.
+        view.evaluateJavascript(
+            """(function () {
+                window.dispatchEvent(new CustomEvent("ptos:data-changed", {
+                    detail: { scope: "todo" }
+                }));
+            })();""",
+            null
+        )
+    }
+
     override fun onResume() {
         super.onResume()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -404,6 +422,7 @@ class MainActivity : android.app.Activity() {
             appPrefs.edit().putBoolean("exact_alarm_sync_done", true).apply()
             ReminderWork.syncSoon(this)
         }
+        if (serverStarted) refreshTodoWidgetsAfterResume()
         if (!serverStarted && !isFinishing) openSavedWorkspaceOrShowSetup()
     }
 
