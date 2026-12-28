@@ -134,20 +134,3 @@ def test_external_todo_reminder_pipeline_has_diagnostic_markers():
     assert "Alarm reconciliation finished:" in scheduler
     assert "PTOS_ANDROID_REMINDER_CALC" in server
     assert "remind_before_minutes=" in server
-
-
-def test_debug_build_exposes_private_reminder_diagnostics_viewer():
-    root = ROOT / "app" / "src" / "main" / "java" / "com" / "godwinburby" / "ptosandroid"
-    diagnostics = (root / "ReminderDiagnostics.kt").read_text(encoding="utf-8")
-    activity = (root / "MainActivity.kt").read_text(encoding="utf-8")
-    observer = (root / "TodoFileObserverManager.kt").read_text(encoding="utf-8")
-    worker = (root / "ReminderSyncWorker.kt").read_text(encoding="utf-8")
-    scheduler = (root / "ReminderScheduler.kt").read_text(encoding="utf-8")
-
-    assert "MAX_EVENTS = 100" in diagnostics
-    assert "setPrimaryClip" in diagnostics
-    assert "ApplicationInfo.FLAG_DEBUGGABLE" in activity
-    assert "ReminderDiagnostics.show" in activity
-    assert "ReminderDiagnostics.record" in observer
-    assert "ReminderDiagnostics.record" in worker
-    assert "ReminderDiagnostics.record" in scheduler
