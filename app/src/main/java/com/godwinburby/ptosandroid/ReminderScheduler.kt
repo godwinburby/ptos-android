@@ -40,6 +40,11 @@ object ReminderScheduler {
                 putExtra(TodoReminderReceiver.EXTRA_ID, id)
                 putExtra(TodoReminderReceiver.EXTRA_TITLE, item.optString("title", "PTOS reminder"))
                 putExtra(TodoReminderReceiver.EXTRA_BODY, item.optString("body", "A task is due soon."))
+                val todoId = item.opt("todo_id")
+                    ?.takeIf { it != org.json.JSONObject.NULL }
+                    ?.toString()
+                    ?.takeIf { it.isNotBlank() }
+                if (todoId != null) putExtra(TodoReminderReceiver.EXTRA_TODO_ID, todoId)
             }
             val pending = PendingIntent.getBroadcast(
                 context, id.hashCode() and 0x7fffffff, intent,

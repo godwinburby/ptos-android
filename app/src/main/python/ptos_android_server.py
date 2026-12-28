@@ -365,6 +365,7 @@ def _build_native_todo_reminders(
             "fire_at_ms": int(fire_at.timestamp() * 1000),
             "title": title,
             "body": f"{prefix}{description} ({due_label})",
+            "todo_id": str(task_id) if task_id else None,
         })
 
     for todo in todos:

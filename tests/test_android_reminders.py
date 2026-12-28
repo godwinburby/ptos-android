@@ -41,6 +41,32 @@ def test_builds_time_reminder_using_configured_lead_window():
     assert reminders[0]["fire_at_ms"] == int(dt.datetime(2026, 12, 17, 10, 15).timestamp() * 1000)
 
 
+def test_includes_original_todo_id_in_native_reminder_payload():
+    adapter = load_adapter()
+    now = dt.datetime(2026, 12, 17, 10, 0)
+    task = todo("Call customer", dt.date(2026, 12, 17), "10:30", id="t7c2b8")
+
+    import json
+    reminders = json.loads(adapter._build_native_todo_reminders([task], 15, now=now))
+
+    assert len(reminders) == 1
+    assert reminders[0]["todo_id"] == "t7c2b8"
+
+
+def test_reminder_payload_keeps_missing_todo_id_empty():
+    adapter = load_adapter()
+    now = dt.datetime(2026, 12, 17, 10, 0)
+    task = todo("Date-only task", dt.date(2026, 12, 17), None, id=None)
+
+    import json
+    reminders = json.loads(adapter._build_native_todo_reminders(
+        [task], 0, now=now, notify_due=True
+    ))
+
+    assert len(reminders) == 1
+    assert reminders[0]["todo_id"] is None
+
+
 def test_schedules_immediately_when_lead_window_has_already_started():
     adapter = load_adapter()
     now = dt.datetime(2026, 12, 17, 10, 20)
