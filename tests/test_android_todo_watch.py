@@ -31,9 +31,12 @@ def load_watch_adapter(monkeypatch):
 
 
 def test_returns_ptos_configured_todo_file_path(monkeypatch, tmp_path):
-    server, watch = load_watch_adapter(monkeypatch)
+    _server, watch = load_watch_adapter(monkeypatch)
     configured_path = tmp_path / "custom-todo" / "todo.txt"
-    server._load_ptos = lambda data_dir: SimpleNamespace(TODO_PATH=configured_path)
+    monkeypatch.setattr(
+        watch, "_load_ptos",
+        lambda data_dir: SimpleNamespace(TODO_PATH=configured_path),
+    )
 
     assert watch.get_native_todo_file_path(str(tmp_path)) == str(configured_path.resolve())
 
