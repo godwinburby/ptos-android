@@ -289,6 +289,29 @@ def test_main_activity_handles_webview_navigation_failures():
     assert "showWebViewLoadError(" in main_activity
 
 
+def test_android_http_auth_retry_guard_resets_after_successful_page_load():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    page_finished = main_activity.split("override fun onPageFinished", 1)[1].split(
+        "override fun", 1
+    )[0]
+    assert 'if (!url.startsWith("http://127.0.0.1:$port/")) return' in page_finished
+    assert "authRetryUsed.clear()" in page_finished
+    assert page_finished.index("authRetryUsed.clear()") < page_finished.index(
+        "val requestedTodoId"
+    )
+
+
 def test_android_startup_error_screen_offers_retry():
     main_activity = (
         REPO_ROOT
@@ -403,3 +426,39 @@ def test_startup_log_reports_progress_without_breaking_when_callback_fails(adapt
             raise RuntimeError("UI was already closed")
 
     adapter._startup_log("still_safe", progress_callback=BrokenCallback())
+
+
+
+def test_android_auth_rejection_and_cancel_keep_a_retry_path():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    auth_callback = main_activity.split(
+        "override fun onReceivedHttpAuthRequest", 1
+    )[1].split("override fun onPageFinished", 1)[0]
+    assert "previousAttemptRejected" in auth_callback
+    assert "Those credentials were not accepted." in auth_callback
+    assert "authDb.clearHttpAuthUsernamePassword()" in auth_callback
+    assert "showAuthenticationCancelledScreen(view)" in auth_callback
+    assert "authRetryUsed.remove(authKey)" in auth_callback
+
+    cancelled_screen = main_activity.split(
+        "private fun showAuthenticationCancelledScreen", 1
+    )[1].split("private fun showWebViewLoadError", 1)[0]
+    assert 'text = "Sign-in cancelled"' in cancelled_screen
+    assert 'text = "Retry authentication"' in cancelled_screen
+    assert "setTextColor(Color.WHITE)" in cancelled_screen
+    assert "setBackgroundColor(Color.rgb(16, 18, 24))" in cancelled_screen
+    assert "setContentView(root)" in cancelled_screen
+    assert "val root = systemBarsRoot" in cancelled_screen
+    assert "setContentView(view)" not in cancelled_screen
+    assert "view.loadUrl(retryUrl)" in cancelled_screen
