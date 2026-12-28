@@ -88,3 +88,49 @@ def test_android_webview_refreshes_native_reminders_after_successful_todo_mutati
         assert f'"{endpoint}": true' in source
     assert "window.PTOSNativeReminders.refreshAfterTodoMutation(token)" in source
     assert "data && data.ok === true" in source
+
+
+def test_external_todo_reminder_pipeline_has_diagnostic_markers():
+    observer = (
+        ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "TodoFileObserverManager.kt"
+    ).read_text(encoding="utf-8")
+    worker = (
+        ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "ReminderSyncWorker.kt"
+    ).read_text(encoding="utf-8")
+    scheduler = (
+        ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "ReminderScheduler.kt"
+    ).read_text(encoding="utf-8")
+    server = (PYTHON_DIR / "ptos_android_server.py").read_text(encoding="utf-8")
+
+    assert "Filesystem event:" in observer
+    assert "Configured To-do file changed" in observer
+    assert "File-change debounce elapsed" in observer
+    assert "Worker started:" in worker
+    assert "PTOS reminder calculation returned" in worker
+    assert "Alarm reconciliation finished:" in scheduler
+    assert "PTOS_ANDROID_REMINDER_CALC" in server
+    assert "remind_before_minutes=" in server
