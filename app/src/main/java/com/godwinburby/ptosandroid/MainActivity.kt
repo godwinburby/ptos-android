@@ -334,10 +334,9 @@ class MainActivity : android.app.Activity() {
         }
         ReminderWork.ensurePeriodic(this)
         requestTodoNotificationPermission()
-        if (Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-            requestExactAlarmAccessIfNeeded()
-        }
+        // Exact-alarm access is independent of notification permission. The
+        // notification result callback also checks this setting after the
+        // user responds to Android's notification prompt.
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -390,7 +389,8 @@ class MainActivity : android.app.Activity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 5201 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+        if (requestCode == 5201) {
+            // Offer exact-alarm access whether notifications were granted or denied.
             requestExactAlarmAccessIfNeeded()
         }
     }
@@ -1031,8 +1031,10 @@ class MainActivity : android.app.Activity() {
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(28), dp(40), dp(28), dp(28))
+            // The splash content is one group, centred in the usable screen
+            // area rather than anchored near the status bar.
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(28), dp(28), dp(28))
             setBackgroundColor(background)
         }
         val iconSize = dp(144)
@@ -1054,7 +1056,14 @@ class MainActivity : android.app.Activity() {
             textSize = 13f
             setTextColor(secondary)
             gravity = Gravity.CENTER
-            setPadding(0, dp(5), 0, dp(18))
+            setPadding(0, dp(5), 0, dp(8))
+        })
+        content.addView(TextView(this).apply {
+            text = "Log it. Query it. Own it."
+            textSize = 12f
+            setTextColor(secondary)
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(18))
         })
         content.addView(android.widget.ProgressBar(this).apply {
             isIndeterminate = true
@@ -1128,12 +1137,20 @@ class MainActivity : android.app.Activity() {
         val root = ScrollView(this).apply {
             isFillViewport = true
             setBackgroundColor(background)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(
+                    WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()
+                )
+                view.setPadding(0, bars.top, 0, bars.bottom)
+                insets
+            }
             addView(content, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             ))
         }
         setContentView(root)
+        root.requestApplyInsets()
     }
 
 
