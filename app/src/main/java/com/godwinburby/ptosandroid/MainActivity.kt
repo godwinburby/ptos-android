@@ -1327,6 +1327,9 @@ class MainActivity : android.app.Activity() {
                                 logStartupStage("webview_page_finished")
                                 val token = uiBridgeToken ?: return
                                 if (!url.startsWith("http://127.0.0.1:$port/")) return
+                                // A successful local page proves the cached credentials worked.
+                                // Reset the one-retry guard so later requests can reuse them.
+                                authRetryUsed.clear()
                                 val requestedTodoId = pendingTodoId
                                 if (requestedTodoId != null && Uri.parse(url).path == "/todo") {
                                     pendingTodoId = null

@@ -289,6 +289,29 @@ def test_main_activity_handles_webview_navigation_failures():
     assert "showWebViewLoadError(" in main_activity
 
 
+def test_android_http_auth_retry_guard_resets_after_successful_page_load():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    page_finished = main_activity.split("override fun onPageFinished", 1)[1].split(
+        "override fun", 1
+    )[0]
+    assert 'if (!url.startsWith("http://127.0.0.1:$port/")) return' in page_finished
+    assert "authRetryUsed.clear()" in page_finished
+    assert page_finished.index("authRetryUsed.clear()") < page_finished.index(
+        "val requestedTodoId"
+    )
+
+
 def test_android_startup_error_screen_offers_retry():
     main_activity = (
         REPO_ROOT
