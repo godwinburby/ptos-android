@@ -56,16 +56,13 @@ object TodoFileObserverManager {
             pendingSync = null
 
             val appContext = context.applicationContext
-            ReminderDiagnostics.record(appContext, "Observer starting: directory=${parent.absolutePath} target=${target.name}")
             Log.i(TAG, "Starting directory watch: directory=${parent.absolutePath} target=${target.name}")
             val nextObserver = object : FileObserver(parent.absolutePath, WATCH_MASK) {
                 override fun onEvent(event: Int, path: String?) {
                     // Keep diagnostics for all events in this small, dedicated directory.
                     // This reveals editors that save through temporary/backup filenames.
-                    ReminderDiagnostics.record(appContext, "Filesystem event: mask=0x${event.toString(16)} path=$path target=${target.name}")
                     Log.d(TAG, "Filesystem event: mask=0x${event.toString(16)} path=$path target=${target.name}")
                     if (path != target.name || (event and WATCH_MASK) == 0) return
-                    ReminderDiagnostics.record(appContext, "Configured To-do file changed; scheduling reminder sync")
                     Log.i(TAG, "Configured To-do file changed; scheduling reminder sync")
                     scheduleSync(appContext)
                 }
@@ -82,7 +79,6 @@ object TodoFileObserverManager {
             pendingSync?.let(handler::removeCallbacks)
             val task = Runnable {
                 synchronized(lock) { pendingSync = null }
-                ReminderDiagnostics.record(context, "File-change debounce elapsed; requesting WorkManager reminder sync")
                 Log.i(TAG, "File-change debounce elapsed; requesting WorkManager reminder sync")
                 ReminderWork.syncSoon(context)
             }
