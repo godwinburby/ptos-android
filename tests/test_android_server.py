@@ -403,3 +403,28 @@ def test_startup_log_reports_progress_without_breaking_when_callback_fails(adapt
             raise RuntimeError("UI was already closed")
 
     adapter._startup_log("still_safe", progress_callback=BrokenCallback())
+
+
+def test_android_authentication_failure_offers_retry_instead_of_blank_screen():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    auth_error = main_activity.split(
+        "if (errorResponse.statusCode == 401)", 1
+    )[1].split("override fun onReceivedHttpAuthRequest", 1)[0]
+
+    assert "clearHttpAuthUsernamePassword()" in auth_error
+    assert "webAuthUsername = null" in auth_error
+    assert "webAuthPassword = null" in auth_error
+    assert "Sign-in unsuccessful" in auth_error
+    assert "username or password" in auth_error
+    assert "view.reload()" in auth_error
