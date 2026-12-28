@@ -334,9 +334,13 @@ class MainActivity : android.app.Activity() {
         }
         ReminderWork.ensurePeriodic(this)
         requestTodoNotificationPermission()
-        // Exact-alarm access is independent of notification permission. The
-        // notification result callback also checks this setting after the
-        // user responds to Android's notification prompt.
+        // If notification permission is already decided, check exact alarms
+        // immediately. Otherwise the permission-result callback does so after
+        // the user responds, regardless of whether notifications were granted.
+        if (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            requestExactAlarmAccessIfNeeded()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
