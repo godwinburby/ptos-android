@@ -352,6 +352,9 @@ def test_android_shows_loading_screen_before_workspace_startup():
     assert "R.mipmap.ic_launcher" in main_activity
     assert "val iconSize = dp(144)" in main_activity
     assert 'text = "Your personal workspace"' in main_activity
+    assert 'text = "Log it. Query it. Own it."' in main_activity
+    assert "gravity = Gravity.CENTER" in main_activity
+    assert "WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars()" in main_activity
     assert 'text = "View startup diagnostics"' in main_activity
     assert "visibility = android.view.View.GONE" in main_activity
     assert "Hide startup diagnostics" in main_activity
@@ -462,3 +465,30 @@ def test_android_auth_rejection_and_cancel_keep_a_retry_path():
     assert "val root = systemBarsRoot" in cancelled_screen
     assert "setContentView(view)" not in cancelled_screen
     assert "view.loadUrl(retryUrl)" in cancelled_screen
+
+
+
+def test_exact_alarm_access_is_checked_after_notification_permission_response_even_if_denied():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    permission_callback = main_activity.split(
+        "override fun onRequestPermissionsResult", 1
+    )[1].split("override fun onResume", 1)[0]
+    assert 'if (requestCode == 5201)' in permission_callback
+    assert "requestExactAlarmAccessIfNeeded()" in permission_callback
+    assert "grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED" not in permission_callback
+
+    manifest = (
+        REPO_ROOT / "app" / "src" / "main" / "AndroidManifest.xml"
+    ).read_text(encoding="utf-8")
+    assert 'android.permission.SCHEDULE_EXACT_ALARM' in manifest
