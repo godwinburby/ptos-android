@@ -1253,8 +1253,26 @@ class MainActivity : android.app.Activity() {
                                 errorResponse: android.webkit.WebResourceResponse
                             ) {
                                 super.onReceivedHttpError(view, request, errorResponse)
-                                if (!request.isForMainFrame || errorResponse.statusCode < 400 ||
-                                    errorResponse.statusCode == 401) return
+                                if (!request.isForMainFrame || errorResponse.statusCode < 400) return
+                                if (errorResponse.statusCode == 401) {
+                                    val authHost = request.url.host ?: "127.0.0.1"
+                                    val authDb = WebViewDatabase.getInstance(this@MainActivity)
+                                    authDb.clearHttpAuthUsernamePassword()
+                                    authRetryUsed.remove("$authHost|PTOS")
+                                    webAuthUsername = null
+                                    webAuthPassword = null
+                                    AlertDialog.Builder(this@MainActivity)
+                                        .setTitle("Sign-in unsuccessful")
+                                        .setMessage(
+                                            "The username or password was not accepted. " +
+                                                "Please try again with the credentials configured in this workspace."
+                                        )
+                                        .setPositiveButton("Try again") { _, _ -> view.reload() }
+                                        .setNegativeButton("Exit PTOS") { _, _ -> finish() }
+                                        .setCancelable(false)
+                                        .show()
+                                    return
+                                }
                                 showWebViewLoadError(
                                     "PTOS returned HTTP ${errorResponse.statusCode} " +
                                         errorResponse.reasonPhrase.orEmpty()
