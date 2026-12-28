@@ -1,6 +1,7 @@
-"""Tests for Android's read-only To-do file path adapter."""
+"""Tests for Android's read-only To-do file path and refresh adapters."""
 
 import importlib.util
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,15 +11,13 @@ PYTHON_DIR = ROOT / "app" / "src" / "main" / "python"
 
 
 def load_watch_adapter(monkeypatch):
-    import sys
-
     server_spec = importlib.util.spec_from_file_location(
         "ptos_android_server_for_watch_test",
         PYTHON_DIR / "ptos_android_server.py",
     )
     server = importlib.util.module_from_spec(server_spec)
     assert server_spec.loader is not None
-    sys.modules["ptos_android_server"] = server
+    monkeypatch.setitem(sys.modules, "ptos_android_server", server)
     server_spec.loader.exec_module(server)
 
     watch_spec = importlib.util.spec_from_file_location(
@@ -58,3 +57,31 @@ def test_file_observer_watches_parent_directory_and_atomic_replacements():
     assert "FileObserver.DELETE" in source
     assert "parent.absolutePath" in source
     assert "ReminderWork.syncSoon(context)" in source
+
+
+def test_android_webview_refreshes_native_reminders_after_successful_todo_mutations():
+    source = (
+        ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    for endpoint in (
+        "/todo/add",
+        "/todo/complete",
+        "/todo/undo",
+        "/todo/delete",
+        "/todo/edit",
+        "/todo/bulk-edit",
+        "/todo/delete-done",
+        "/todo/edit-done",
+    ):
+        assert f'"{endpoint}": true' in source
+    assert "window.PTOSNativeReminders.refreshAfterTodoMutation(token)" in source
+    assert "data && data.ok === true" in source
