@@ -31,7 +31,6 @@ object ReminderScheduler {
         var scheduledCount = 0
         var alreadyFiredCount = 0
 
-        ReminderDiagnostics.record(context, "Scheduling snapshot received: reminders=${reminders.length()} previousAlarms=${previous.size}")
         Log.i(TAG, "Scheduling snapshot received: reminders=${reminders.length()} previousAlarms=${previous.size}")
 
         for (index in 0 until reminders.length()) {
@@ -39,7 +38,6 @@ object ReminderScheduler {
             val id = item.optString("id")
             val fireAt = item.optLong("fire_at_ms", 0L)
             if (id.isBlank() || fireAt <= 0L) {
-                ReminderDiagnostics.record(context, "WARNING: Skipping invalid reminder at index=$index")
                 Log.w(TAG, "Skipping invalid reminder at index=$index")
                 continue
             }
@@ -74,7 +72,6 @@ object ReminderScheduler {
                 alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, scheduledAt, pending)
             }
             scheduledCount += 1
-            ReminderDiagnostics.record(context, "Alarm scheduled: todoId=${todoId ?: "none"} fireAtMs=$scheduledAt exact=${Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()}")
             Log.i(
                 TAG,
                 "Alarm scheduled: id=$id todoId=${todoId ?: "none"} " +
@@ -102,7 +99,6 @@ object ReminderScheduler {
             .putStringSet(KEY_IDS, desired)
             .putStringSet(KEY_FIRED, fired)
             .apply()
-        ReminderDiagnostics.record(context, "Alarm reconciliation finished: scheduled=$scheduledCount alreadyFired=$alreadyFiredCount cancelled=${(previous - desired).size}")
         Log.i(
             TAG,
             "Alarm reconciliation finished: scheduled=$scheduledCount alreadyFired=$alreadyFiredCount " +
