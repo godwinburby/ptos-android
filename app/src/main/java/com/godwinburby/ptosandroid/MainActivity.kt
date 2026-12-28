@@ -1608,7 +1608,7 @@ class MainActivity : android.app.Activity() {
                     }
                     systemBarsRoot = contentRoot
                     setContentView(contentRoot)
-                    if (BuildConfig.DEBUG) {
+                    if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                         val diagnosticsButton = Button(this).apply {
                             text = "Reminder diagnostics"
                             textSize = 11f
