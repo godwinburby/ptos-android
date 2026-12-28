@@ -87,6 +87,29 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ptos-android-signing.jks"
           test -s "$RUNNER_TEMP/ptos-android-signing.jks"
 
+      - name: Determine debug version from latest published release
+        if: github.event_name == 'pull_request'
+        id: debug-version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          LATEST_TAG="$(gh release list --limit 100 --json tagName,isLatest --jq '[.[] | select(.isLatest)][0].tagName')"
+          if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" = "null" ]; then
+            echo "Could not determine the latest published release tag" >&2
+            exit 1
+          fi
+          VERSION="${LATEST_TAG#ptos-android-v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected Android release tag: $LATEST_TAG" >&2
+            exit 1
+          fi
+          IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+          DEBUG_VERSION_CODE=$((PATCH + 14))
+          echo "version_name=${VERSION}-debug" >> "$GITHUB_OUTPUT"
+          echo "version_code=$DEBUG_VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Debug APK version: ${VERSION}-debug (versionCode $DEBUG_VERSION_CODE)"
+
       - name: Build debug APK for pull-request testing
         if: github.event_name == 'pull_request'
         env:
@@ -94,7 +117,7 @@ jobs:
           PTOS_KEYSTORE_PASSWORD: ${{ secrets.PTOS_ANDROID_KEYSTORE_PASSWORD }}
           PTOS_KEY_ALIAS: ${{ secrets.PTOS_ANDROID_KEY_ALIAS }}
           PTOS_KEY_PASSWORD: ${{ secrets.PTOS_ANDROID_KEY_PASSWORD }}
-        run: gradle :app:assembleDebug
+        run: gradle :app:assembleDebug -PptosVersionName="${{ steps.debug-version.outputs.version_name }}" -PptosVersionCode="${{ steps.debug-version.outputs.version_code }}"
 
       - name: Determine next version from latest published release
         if: github.ref == 'refs/heads/main'
