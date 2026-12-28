@@ -14,7 +14,7 @@ import java.io.File
  */
 object TodoFileObserverManager {
     private const val DEBOUNCE_MS = 700L
-    private const val WATCH_MASK =
+    private val WATCH_MASK =
         FileObserver.CLOSE_WRITE or
         FileObserver.MOVED_TO or
         FileObserver.CREATE or
