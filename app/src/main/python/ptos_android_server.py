@@ -442,6 +442,8 @@ def get_native_reminders_json(data_dir):
     This read-only adapter is called by Android's WorkManager worker. It uses
     PTOS's own loader, config and task model; it does not alter todo files.
     """
+    import json
+
     ptos = _load_ptos(data_dir)
     import ptos_todo
     import ptos_service as svc
