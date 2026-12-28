@@ -1608,6 +1608,24 @@ class MainActivity : android.app.Activity() {
                     }
                     systemBarsRoot = contentRoot
                     setContentView(contentRoot)
+                    if (BuildConfig.DEBUG) {
+                        val diagnosticsButton = Button(this).apply {
+                            text = "Reminder diagnostics"
+                            textSize = 11f
+                            minHeight = 0
+                            minimumHeight = 0
+                            setPadding(12, 4, 12, 4)
+                            setOnClickListener { ReminderDiagnostics.show(this@MainActivity) }
+                        }
+                        contentRoot.addView(diagnosticsButton, FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                            FrameLayout.LayoutParams.WRAP_CONTENT,
+                            Gravity.TOP or Gravity.END
+                        ).apply {
+                            topMargin = (8 * resources.displayMetrics.density).toInt()
+                            marginEnd = (8 * resources.displayMetrics.density).toInt()
+                        })
+                    }
                     applySystemBarTheme()
                     contentRoot.requestApplyInsets()
                     monitorHandler.removeCallbacks(healthMonitor)
