@@ -1,6 +1,7 @@
 package com.godwinburby.ptosandroid
 
 import android.content.Context
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.chaquo.python.Python
@@ -16,9 +17,20 @@ object ReminderSyncCoordinator {
     fun sync(context: Context, workspace: String) {
         val appContext = context.applicationContext
         if (!Python.isStarted()) Python.start(AndroidPlatform(appContext))
-        val module = Python.getInstance().getModule("ptos_android_server")
+        val python = Python.getInstance()
+        val module = python.getModule("ptos_android_server")
         val remindersJson = module.callAttr("get_native_reminders_json", workspace).toString()
         ReminderScheduler.sync(appContext, remindersJson)
+
+        // File monitoring is independent of Termux, Flask notifications and the
+        // WebView. Resolve the configured To-do path through PTOS itself.
+        try {
+            val watchModule = python.getModule("ptos_android_todo_watch")
+            val todoFilePath = watchModule.callAttr("get_native_todo_file_path", workspace).toString()
+            TodoFileObserverManager.start(appContext, todoFilePath)
+        } catch (error: Throwable) {
+            Log.e("PTOSReminderSync", "Could not start To-do file monitoring", error)
+        }
     }
 }
 
