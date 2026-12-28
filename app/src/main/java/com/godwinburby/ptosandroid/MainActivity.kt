@@ -1184,6 +1184,36 @@ class MainActivity : android.app.Activity() {
         setContentView(layout)
     }
 
+    private fun showAuthenticationCancelledScreen(view: WebView) {
+        if (isFinishing || isDestroyed) return
+        val retryUrl = view.url?.takeIf { it.startsWith("http://127.0.0.1:$activePort/") }
+            ?: "http://127.0.0.1:$activePort/"
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+            addView(TextView(this@MainActivity).apply {
+                text = "Sign-in cancelled"
+                textSize = 22f
+                gravity = Gravity.CENTER
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "PTOS is still running. Sign in whenever you are ready."
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setPadding(0, 16, 0, 24)
+            })
+            addView(Button(this@MainActivity).apply {
+                text = "Retry authentication"
+                setOnClickListener {
+                    setContentView(view)
+                    view.loadUrl(retryUrl)
+                }
+            })
+        }
+        setContentView(layout)
+    }
+
     private fun showWebViewLoadError(details: String) {
         if (isFinishing || isDestroyed) return
         serverStarted = false
@@ -1273,13 +1303,19 @@ class MainActivity : android.app.Activity() {
                                     val authKey = "$authHost|$realm"
                                     val authDb = WebViewDatabase.getInstance(this@MainActivity)
                                     val cached = authDb.getHttpAuthUsernamePassword(authHost, realm)
-                                    if (cached != null && authRetryUsed.add(authKey)) {
+                                    val previousAttemptRejected = authRetryUsed.contains(authKey)
+
+                                    // Try saved credentials once. A repeated challenge means the
+                                    // server rejected them, so clear the stale entry and ask again.
+                                    if (cached != null && !previousAttemptRejected) {
+                                        authRetryUsed.add(authKey)
                                         webAuthUsername = cached[0]
                                         webAuthPassword = cached[1]
                                         handler.proceed(cached[0], cached[1])
                                         return@runOnUiThread
                                     }
                                     if (cached != null) authDb.clearHttpAuthUsernamePassword()
+
                                     val usernameInput = EditText(this@MainActivity).apply {
                                         hint = "PTOS username"
                                         setSingleLine(true)
@@ -1295,13 +1331,26 @@ class MainActivity : android.app.Activity() {
                                         addView(usernameInput)
                                         addPasswordField(this, passwordInput)
                                     }
+                                    val message = if (previousAttemptRejected) {
+                                        "Those credentials were not accepted. Check your PTOS username and password, then try again."
+                                    } else {
+                                        "Enter the credentials configured in this PTOS workspace."
+                                    }
                                     val dialog = AlertDialog.Builder(this@MainActivity)
                                         .setTitle("PTOS sign in")
-                                        .setMessage("Enter the credentials configured in this PTOS workspace.")
+                                        .setMessage(message)
                                         .setView(fields)
                                         .setPositiveButton("Sign in", null)
-                                        .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
-                                        .setOnCancelListener { handler.cancel() }
+                                        .setNegativeButton("Cancel") { _, _ ->
+                                            authRetryUsed.remove(authKey)
+                                            handler.cancel()
+                                            showAuthenticationCancelledScreen(view)
+                                        }
+                                        .setOnCancelListener {
+                                            authRetryUsed.remove(authKey)
+                                            handler.cancel()
+                                            showAuthenticationCancelledScreen(view)
+                                        }
                                         .create()
                                     dialog.setOnShowListener {
                                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -1311,6 +1360,7 @@ class MainActivity : android.app.Activity() {
                                                 Toast.makeText(this@MainActivity, "Enter both username and password.", Toast.LENGTH_SHORT).show()
                                             } else {
                                                 authDb.setHttpAuthUsernamePassword(authHost, realm, username, password)
+                                                authRetryUsed.add(authKey)
                                                 webAuthUsername = username
                                                 webAuthPassword = password
                                                 handler.proceed(username, password)

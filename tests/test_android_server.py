@@ -426,3 +426,34 @@ def test_startup_log_reports_progress_without_breaking_when_callback_fails(adapt
             raise RuntimeError("UI was already closed")
 
     adapter._startup_log("still_safe", progress_callback=BrokenCallback())
+
+
+
+def test_android_auth_rejection_and_cancel_keep_a_retry_path():
+    main_activity = (
+        REPO_ROOT
+        / "app"
+        / "src"
+        / "main"
+        / "java"
+        / "com"
+        / "godwinburby"
+        / "ptosandroid"
+        / "MainActivity.kt"
+    ).read_text(encoding="utf-8")
+
+    auth_callback = main_activity.split(
+        "override fun onReceivedHttpAuthRequest", 1
+    )[1].split("override fun onPageFinished", 1)[0]
+    assert "previousAttemptRejected" in auth_callback
+    assert "Those credentials were not accepted." in auth_callback
+    assert "authDb.clearHttpAuthUsernamePassword()" in auth_callback
+    assert "showAuthenticationCancelledScreen(view)" in auth_callback
+    assert "authRetryUsed.remove(authKey)" in auth_callback
+
+    cancelled_screen = main_activity.split(
+        "private fun showAuthenticationCancelledScreen", 1
+    )[1].split("private fun showWebViewLoadError", 1)[0]
+    assert 'text = "Sign-in cancelled"' in cancelled_screen
+    assert 'text = "Retry authentication"' in cancelled_screen
+    assert "view.loadUrl(retryUrl)" in cancelled_screen
